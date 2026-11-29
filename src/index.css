@@ -28,9 +28,9 @@
     --text-primary: #f3f4f6;      /* Blanco/gris claro nítido */
     --text-secondary: #d1d5db;    /* Gris neutro suave */
     --text-muted: #a1a1aa;        /* Gris neutro legible */
-    --accent: #71717a;            /* Gris industrial zinc */
-    --accent-hover: #52525b;
-    --accent-subtle: #27272a;
+    --accent: #fb7185;            /* Sakura coral suave para modo noche */
+    --accent-hover: #f43f6c;
+    --accent-subtle: rgba(244, 63, 108, 0.16);
   }
 
   /* Mapeo universal de Gris Industrial para modo oscuro */

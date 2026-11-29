@@ -110,15 +110,32 @@ export const DEFAULT_SETTINGS: ReadingSettings = {
   pageTransitionStyle: 'curl',
   dualPageMode: 'auto',
   firstPageAsCover: true,
+  mangaPackagingMode: 'per-chapter',
+  preferredLanguage: 'es',
+  filterAdPages: true,
+  imageOptimization: 'balanced',
 };
 
 // --- Storage API ---
 
-function sanitizeFileName(name: string): string {
-  return name.replace(/[\\/:*?"<>|\r\n\t]/g, '_').trim();
+export function sanitizeFileName(name: string): string {
+  return name.replace(/[\\/:*?"<>|\r\n\t]/g, '_').replace(/\s+/g, ' ').trim();
 }
 
-export async function saveBookFile(bookId: string, _fileName: string, data: ArrayBuffer | Blob): Promise<string> {
+export function sanitizeFolderName(name: string): string {
+  return name
+    .replace(/[\\/:*?"<>|\r\n\t]/g, '_')
+    .replace(/\s+/g, ' ')
+    .replace(/\.+$/, '')
+    .trim() || 'Manga_Sin_Titulo';
+}
+
+export async function saveBookFile(
+  bookId: string,
+  fileName: string,
+  data: ArrayBuffer | Blob,
+  folderName?: string
+): Promise<string> {
   const db = await getDB();
   const fileKey = `file_${bookId}`;
 
@@ -126,10 +143,41 @@ export async function saveBookFile(bookId: string, _fileName: string, data: Arra
   const blob = data instanceof Blob ? data : new Blob([data]);
   await db.put('files', blob, fileKey);
 
+  // On native Android, also mirror into a dedicated folder named after the work
+  if (Capacitor.isNativePlatform() && folderName) {
+    try {
+      const safeFolder = sanitizeFolderName(folderName);
+      const safeFile = sanitizeFileName(fileName);
+      const nativeRelPath = `Mangas/${safeFolder}/${safeFile}`;
+      const buf = data instanceof Blob ? await data.arrayBuffer() : data;
+      const base64 = arrayBufferToBase64(buf);
+      try {
+        await Filesystem.writeFile({
+          path: nativeRelPath,
+          data: base64,
+          directory: Directory.External,
+          recursive: true,
+        });
+      } catch {
+        await Filesystem.writeFile({
+          path: nativeRelPath,
+          data: base64,
+          directory: Directory.Data,
+          recursive: true,
+        });
+      }
+    } catch (e) {
+      console.warn('[Storage] Native folder write warning:', e);
+    }
+  }
+
   return fileKey;
 }
 
-export async function getBookFile(fileKey: string, bookInfo?: { id: string; fileName: string }): Promise<ArrayBuffer | null> {
+export async function getBookFile(
+  fileKey: string,
+  bookInfo?: { id: string; fileName: string; nativePath?: string; localFolder?: string }
+): Promise<ArrayBuffer | null> {
   try {
     const db = await getDB();
     const fileData = await db.get('files', fileKey);
@@ -145,19 +193,34 @@ export async function getBookFile(fileKey: string, bookInfo?: { id: string; file
     console.warn('[Storage] Error reading file from IndexedDB:', err);
   }
 
-  // Fallback to native Filesystem on Android
+  // Fallback to native Filesystem on Android (check work folder first, then legacy books/)
   if (Capacitor.isNativePlatform() && bookInfo) {
-    try {
-      const safeName = sanitizeFileName(bookInfo.fileName);
-      const result = await Filesystem.readFile({
-        path: `books/${bookInfo.id}_${safeName}`,
-        directory: Directory.Data,
-      });
-      if (typeof result.data === 'string') {
-        return base64ToArrayBuffer(result.data);
+    const safeName = sanitizeFileName(bookInfo.fileName);
+    const candidatePaths: { path: string; dir: Directory }[] = [];
+
+    if (bookInfo.nativePath) {
+      candidatePaths.push({ path: bookInfo.nativePath, dir: Directory.External });
+      candidatePaths.push({ path: bookInfo.nativePath, dir: Directory.Data });
+    }
+    if (bookInfo.localFolder) {
+      const safeFolder = sanitizeFolderName(bookInfo.localFolder);
+      candidatePaths.push({ path: `Mangas/${safeFolder}/${safeName}`, dir: Directory.External });
+      candidatePaths.push({ path: `Mangas/${safeFolder}/${safeName}`, dir: Directory.Data });
+    }
+    candidatePaths.push({ path: `books/${bookInfo.id}_${safeName}`, dir: Directory.Data });
+
+    for (const candidate of candidatePaths) {
+      try {
+        const result = await Filesystem.readFile({
+          path: candidate.path,
+          directory: candidate.dir,
+        });
+        if (typeof result.data === 'string') {
+          return base64ToArrayBuffer(result.data);
+        }
+      } catch {
+        // Try next candidate
       }
-    } catch (e) {
-      console.warn('[Storage] Filesystem fallback read error:', e);
     }
   }
 
@@ -265,10 +328,12 @@ export async function verifyAndRefreshLibrary(): Promise<{ books: Book[]; verifi
           verifiedFiles++;
         } else if (Capacitor.isNativePlatform()) {
           const safeName = sanitizeFileName(book.fileName);
-          const stat = await Filesystem.stat({
-            path: `books/${book.id}_${safeName}`,
-            directory: Directory.Data,
-          }).catch(() => null);
+          const candidatePath =
+            book.nativePath ||
+            (book.localFolder ? `Mangas/${sanitizeFolderName(book.localFolder)}/${safeName}` : `books/${book.id}_${safeName}`);
+          const stat =
+            (await Filesystem.stat({ path: candidatePath, directory: Directory.External }).catch(() => null)) ||
+            (await Filesystem.stat({ path: candidatePath, directory: Directory.Data }).catch(() => null));
           if (stat) {
             verifiedFiles++;
           } else {
@@ -328,14 +393,21 @@ export async function deleteBook(bookId: string): Promise<void> {
       await db.delete('books', bookId);
 
       if (Capacitor.isNativePlatform()) {
-        try {
-          const safeName = sanitizeFileName(book.fileName);
-          await Filesystem.deleteFile({
-            path: `books/${book.id}_${safeName}`,
-            directory: Directory.Data,
-          });
-        } catch (e) {
-          console.warn('[Storage] Could not delete native file copy:', e);
+        const safeName = sanitizeFileName(book.fileName);
+        const toDelete: { path: string; dir: Directory }[] = [
+          { path: `books/${book.id}_${safeName}`, dir: Directory.Data },
+        ];
+        if (book.nativePath) {
+          toDelete.push({ path: book.nativePath, dir: Directory.External });
+          toDelete.push({ path: book.nativePath, dir: Directory.Data });
+        }
+        if (book.localFolder) {
+          const folderPath = `Mangas/${sanitizeFolderName(book.localFolder)}/${safeName}`;
+          toDelete.push({ path: folderPath, dir: Directory.External });
+          toDelete.push({ path: folderPath, dir: Directory.Data });
+        }
+        for (const target of toDelete) {
+          await Filesystem.deleteFile({ path: target.path, directory: target.dir }).catch(() => {});
         }
       }
     }

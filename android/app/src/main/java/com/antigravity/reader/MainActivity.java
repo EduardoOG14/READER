@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppUpdaterPlugin.class);
         registerPlugin(NativeTtsPlugin.class);
+        registerPlugin(WebViewChallengePlugin.class);
         super.onCreate(savedInstanceState);
 
         // Allow drawing into cutout/notch area for true full screen

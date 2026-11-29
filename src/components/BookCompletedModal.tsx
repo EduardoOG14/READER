@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Trophy, Star, CheckCircle2, X } from 'lucide-react';
+import { Trophy, Star, CheckCircle2, X, Play } from 'lucide-react';
 import { useBackHandler } from '../services/backButton';
 import type { Book } from '../types';
 
@@ -7,6 +7,8 @@ interface BookCompletedModalProps {
   isOpen: boolean;
   onClose: () => void;
   book: Book;
+  nextBook?: Book;
+  onOpenNextBook?: () => void;
   onSaveRatingAndReview: (rating: number, review: string) => Promise<void>;
 }
 
@@ -14,6 +16,8 @@ export const BookCompletedModal: React.FC<BookCompletedModalProps> = ({
   isOpen,
   onClose,
   book,
+  nextBook,
+  onOpenNextBook,
   onSaveRatingAndReview,
 }) => {
   const [rating, setRating] = useState<number>(book.rating || 5);
@@ -122,11 +126,33 @@ export const BookCompletedModal: React.FC<BookCompletedModalProps> = ({
           />
         </div>
 
+        {/* 1-Tap Next Chapter Action when part of a series */}
+        {nextBook && onOpenNextBook && (
+          <button
+            onClick={() => {
+              onClose();
+              onOpenNextBook();
+            }}
+            className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white font-black text-sm shadow-lg shadow-rose-500/25 active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Play className="w-4 h-4 fill-white" />
+            <span className="truncate">
+              {nextBook.chapterNumber !== undefined
+                ? `Continuar: Capítulo ${nextBook.chapterNumber}`
+                : `Siguiente: ${nextBook.title}`}
+            </span>
+          </button>
+        )}
+
         {/* Action button */}
         <button
           onClick={handleSave}
           disabled={isSaving}
-          className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 dark:from-zinc-200 dark:to-zinc-300 dark:hover:from-white dark:hover:to-zinc-200 text-white dark:text-zinc-950 font-bold text-xs shadow-md active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          className={`w-full py-2.5 px-4 rounded-xl font-bold text-xs active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
+            nextBook
+              ? 'bg-rose-50 hover:bg-rose-100 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[#4c0519] dark:text-zinc-200 border border-rose-200 dark:border-zinc-700'
+              : 'bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white shadow-md'
+          }`}
         >
           <CheckCircle2 className="w-4 h-4" />
           <span>{isSaving ? 'Guardando reseña...' : 'Guardar Calificación y Reseña'}</span>

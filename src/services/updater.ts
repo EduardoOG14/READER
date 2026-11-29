@@ -5,7 +5,7 @@ import { httpGetJson } from './httpClient';
  * GitHub Release Update Checker for READER
  */
 
-export const CURRENT_APP_VERSION = '1.3.9';
+export const CURRENT_APP_VERSION = '1.6.0';
 export const DEFAULT_GITHUB_REPO = 'EduardoOG14/READER';
 
 export interface DownloadProgress {

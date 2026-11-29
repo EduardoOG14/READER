@@ -14,6 +14,8 @@ import {
   Crop,
   Volume2,
   CheckCircle2,
+  FolderOpen,
+  ShieldCheck,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useBackHandler } from '../services/backButton';
@@ -327,6 +329,85 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 onChange={e => updateSettings({ smartTrimMargins: e.target.checked })}
                 className="w-4 h-4 accent-rose-500 cursor-pointer"
               />
+            </div>
+          </div>
+
+          {/* Manga Download & Optimization Settings */}
+          <div className="p-3.5 rounded-2xl bg-slate-50/70 dark:bg-zinc-900/60 border border-slate-200/80 dark:border-zinc-800 space-y-3">
+            <h4 className="text-xs font-bold text-[#4c0519] dark:text-[#f3f4f6] uppercase tracking-wider flex items-center gap-1.5">
+              <FolderOpen className="w-3.5 h-3.5 text-rose-500" />
+              <span>Descargas y Empaquetado de Mangas</span>
+            </h4>
+
+            {/* Packaging mode */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-bold text-slate-700 dark:text-zinc-200 block">
+                Organización de archivos locales (Carpeta por obra)
+              </span>
+              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                {[
+                  { id: 'per-chapter', label: 'Por capítulo' },
+                  { id: 'per-volume', label: 'Por tomos' },
+                  { id: 'single-file', label: 'Archivo único' },
+                ].map(mode => (
+                  <button
+                    key={mode.id}
+                    onClick={() => updateSettings({ mangaPackagingMode: mode.id as any })}
+                    className={`p-2 rounded-xl font-bold border transition-all text-center cursor-pointer ${
+                      (settings.mangaPackagingMode || 'per-chapter') === mode.id
+                        ? 'bg-rose-500 text-white border-transparent dark:bg-zinc-200 dark:text-zinc-950 shadow-2xs'
+                        : 'bg-white dark:bg-zinc-900 border-rose-200/60 dark:border-zinc-700 text-[#881337] dark:text-zinc-300'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Filter Ad & Credit Pages */}
+            <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60 dark:border-zinc-800">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                <div>
+                  <p className="font-bold">Filtro de anuncios y créditos</p>
+                  <p className="text-[10px] text-slate-600 dark:text-zinc-300 font-medium">
+                    Omite banners promocionales y tarjetas de scanlation
+                  </p>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.filterAdPages !== false}
+                onChange={e => updateSettings({ filterAdPages: e.target.checked })}
+                className="w-4 h-4 accent-rose-500 cursor-pointer"
+              />
+            </div>
+
+            {/* On-device Image Optimization */}
+            <div className="space-y-1.5 pt-1 border-t border-slate-200/60 dark:border-zinc-800">
+              <span className="text-[11px] font-bold text-slate-700 dark:text-zinc-200 block">
+                Optimización de imágenes en el dispositivo
+              </span>
+              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                {[
+                  { id: 'balanced', label: 'Balanceada' },
+                  { id: 'high_quality', label: 'Alta Calidad' },
+                  { id: 'original', label: 'Original' },
+                ].map(opt => (
+                  <button
+                    key={opt.id}
+                    onClick={() => updateSettings({ imageOptimization: opt.id as any })}
+                    className={`p-2 rounded-xl font-bold border transition-all text-center cursor-pointer ${
+                      (settings.imageOptimization || 'balanced') === opt.id
+                        ? 'bg-rose-500 text-white border-transparent dark:bg-zinc-200 dark:text-zinc-950 shadow-2xs'
+                        : 'bg-white dark:bg-zinc-900 border-rose-200/60 dark:border-zinc-700 text-[#881337] dark:text-zinc-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

@@ -1,5 +1,5 @@
 import type { Book, BookFormat } from '../types';
-import { saveBook, saveBookFile } from './storage';
+import { saveBook, saveBookFile, sanitizeFileName, sanitizeFolderName } from './storage';
 import { parsePdfFile } from './parsers/pdfParser';
 import { parseMangaArchive } from './parsers/mangaParser';
 import { parseEpubFile } from './parsers/epubParser';
@@ -107,8 +107,12 @@ export async function importBookFile(
     }
   }
 
-  // 1. Save binary copy to internal app storage (using File/Blob prevents detachment)
-  const fileStorageKey = await saveBookFile(bookId, file.name, file);
+  // 1. Save binary copy to internal app storage (and dedicated work folder on Android if localFolder/series is set)
+  const folderName = initialMeta?.localFolder || initialMeta?.series;
+  const fileStorageKey = await saveBookFile(bookId, file.name, file, folderName);
+  const nativePath = folderName
+    ? `Mangas/${sanitizeFolderName(folderName)}/${sanitizeFileName(file.name)}`
+    : undefined;
 
   // 2. Create Book entity
   const newBook: Book = {
@@ -127,6 +131,13 @@ export async function importBookFile(
     tags: initialMeta?.tags,
     fileStorageKey,
     description,
+    series: initialMeta?.series,
+    seriesOrder: initialMeta?.seriesOrder,
+    localFolder: folderName,
+    nativePath: initialMeta?.nativePath || nativePath,
+    providerId: initialMeta?.providerId,
+    sourceId: initialMeta?.sourceId,
+    chapterNumber: initialMeta?.chapterNumber,
   };
 
   // 3. Save metadata to IndexedDB

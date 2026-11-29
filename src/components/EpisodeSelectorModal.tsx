@@ -8,14 +8,20 @@ import {
   Loader2,
   Info,
   CheckCircle2,
+  FolderOpen,
+  Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 import type { CatalogItem } from '../services/catalog/types';
-import { findBestMangaDexManga } from '../services/mangaSearchService';
+import { resolveChaptersForCatalogItem, getProvider } from '../services/providers/providerRegistry';
+import type { ProviderId } from '../services/providers/types';
 import type { ChapterInfo } from '../services/mangaUpdateService';
 import { downloadQueue } from '../services/downloadQueue';
 import { CatalogCoverImage } from './CatalogCoverImage';
+import { useApp } from '../context/AppContext';
 import { useBackHandler } from '../services/backButton';
 import { useSwipeDownToClose } from '../hooks/useSwipeDownToClose';
+import type { MangaPackagingMode } from '../types';
 
 interface EpisodeSelectorModalProps {
   item: CatalogItem | null;
@@ -30,10 +36,16 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
   onClose,
   onEnqueued,
 }) => {
+  const { books, settings } = useApp();
   const [loading, setLoading] = useState(true);
   const [chapters, setChapters] = useState<ChapterInfo[]>([]);
+  const [resolvedProviderId, setResolvedProviderId] = useState<ProviderId>('mangadex');
   const [selectedNums, setSelectedNums] = useState<Set<number>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
+  const [rangeInput, setRangeInput] = useState('');
+  const [packagingMode, setPackagingMode] = useState<MangaPackagingMode>(
+    settings.mangaPackagingMode || 'per-chapter'
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const { dragHandleProps, modalStyle } = useSwipeDownToClose({ onClose });
 
@@ -46,6 +58,19 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
     return false;
   }, 150, isOpen);
 
+  // Chapters already downloaded locally for this series
+  const ownedChapterNums = useMemo(() => {
+    const owned = new Set<number>();
+    if (!item) return owned;
+    const itemLower = item.title.trim().toLowerCase();
+    for (const b of books) {
+      if (b.series?.trim().toLowerCase() === itemLower && b.chapterNumber !== undefined) {
+        owned.add(b.chapterNumber);
+      }
+    }
+    return owned;
+  }, [books, item]);
+
   // Fetch chapters when opened
   useEffect(() => {
     if (!isOpen || !item) return;
@@ -56,55 +81,59 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
     setChapters([]);
     setSelectedNums(new Set());
     setSearchQuery('');
+    setRangeInput('');
+    setPackagingMode(settings.mangaPackagingMode || 'per-chapter');
 
-    findBestMangaDexManga(item.title, { maxChaptersToFetch: 1000 })
-      .then(match => {
+    const lang = settings.preferredLanguage || 'es';
+
+    resolveChaptersForCatalogItem(item, lang)
+      .then(result => {
         if (!isMounted) return;
         setLoading(false);
 
-        if (!match || match.chapters.length === 0) {
+        if (!result || result.chapters.length === 0) {
           setErrorMsg(
-            `«${item.title}» no cuenta con episodios traducidos al español en MangaDex.`
+            `«${item.title}» no cuenta con episodios en español disponibles en las fuentes actuales.`
           );
           return;
         }
 
-        // Group unique chapters by chapter number
-        const unique = new Map<number, ChapterInfo>();
-        for (const ch of match.chapters) {
-          const chNum = parseFloat(ch.attributes.chapter);
-          if (!isNaN(chNum)) {
-            const pages = ch.attributes.pages || 0;
-            if (!unique.has(chNum) || pages > (unique.get(chNum)?.pages || 0)) {
-              unique.set(chNum, {
-                id: ch.id,
-                chapter: chNum,
-                title: ch.attributes.title || `Capítulo ${chNum}`,
-                pages,
-              });
-            }
-          }
-        }
+        setResolvedProviderId(result.providerId);
+        const mapped: ChapterInfo[] = result.chapters.map(c => ({
+          id: c.id,
+          chapter: c.chapter,
+          title: c.title || `Capítulo ${c.chapter}`,
+          pages: c.pages,
+          providerId: c.providerId,
+          mangaId: c.mangaId,
+          volume: c.volume,
+          url: c.url,
+          referer: c.referer,
+          scanlationGroup: c.scanlationGroup,
+          qualityScore: c.qualityScore,
+          language: c.language,
+        }));
 
-        const sorted = Array.from(unique.values()).sort((a, b) => a.chapter - b.chapter);
-        setChapters(sorted);
+        setChapters(mapped);
 
-        // By default, select all available chapters (or first 25 if huge)
+        // Pre-select new/missing chapters (or first 25 if large series)
+        const pending = mapped.filter(c => !ownedChapterNums.has(c.chapter));
+        const pool = pending.length > 0 ? pending : mapped;
+        const toSelect = pool.length <= 35 ? pool : pool.slice(0, 25);
         const initialSelected = new Set<number>();
-        const toSelect = sorted.length <= 35 ? sorted : sorted.slice(0, 25);
         toSelect.forEach(c => initialSelected.add(c.chapter));
         setSelectedNums(initialSelected);
       })
       .catch(err => {
         if (!isMounted) return;
         setLoading(false);
-        setErrorMsg(err.message || 'Error de conexión al consultar MangaDex.');
+        setErrorMsg(err.message || 'Error de conexión al consultar los servidores.');
       });
 
     return () => {
       isMounted = false;
     };
-  }, [isOpen, item]);
+  }, [isOpen, item, settings.preferredLanguage, settings.mangaPackagingMode]);
 
   // Filtered chapters based on search query
   const filteredChapters = useMemo(() => {
@@ -143,12 +172,44 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
     setSelectedNums(next);
   };
 
+  const selectMissingOnly = () => {
+    const next = new Set<number>();
+    chapters.filter(c => !ownedChapterNums.has(c.chapter)).forEach(c => next.add(c.chapter));
+    setSelectedNums(next);
+  };
+
+  const applyCustomRange = (expr: string) => {
+    setRangeInput(expr);
+    if (!expr.trim()) return;
+    const next = new Set<number>();
+    const parts = expr.split(/[,;\s]+/).filter(Boolean);
+    for (const part of parts) {
+      const dash = part.match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/);
+      if (dash) {
+        const start = parseFloat(dash[1]);
+        const end = parseFloat(dash[2]);
+        const min = Math.min(start, end);
+        const max = Math.max(start, end);
+        chapters.forEach(c => {
+          if (c.chapter >= min && c.chapter <= max) next.add(c.chapter);
+        });
+      } else {
+        const single = parseFloat(part);
+        if (!isNaN(single)) {
+          chapters.forEach(c => {
+            if (c.chapter === single) next.add(c.chapter);
+          });
+        }
+      }
+    }
+    if (next.size > 0) setSelectedNums(next);
+  };
+
   const handleDownloadSelected = () => {
     if (!item) return;
 
     if (chapters.length === 0) {
-      // Fallback: download default introductory volume
-      downloadQueue.enqueue(item);
+      downloadQueue.enqueue(item, undefined, packagingMode);
       onEnqueued?.(item.title, 1);
       onClose();
       return;
@@ -157,7 +218,7 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
     const selectedList = chapters.filter(c => selectedNums.has(c.chapter));
     if (selectedList.length === 0) return;
 
-    downloadQueue.enqueue(item, selectedList);
+    downloadQueue.enqueue(item, selectedList, packagingMode);
     onEnqueued?.(item.title, selectedList.length);
     onClose();
   };
@@ -165,6 +226,7 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
   if (!isOpen || !item) return null;
 
   const isAllSelected = chapters.length > 0 && selectedNums.size === chapters.length;
+  const providerObj = getProvider(resolvedProviderId);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5">
@@ -179,14 +241,14 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
         style={modalStyle}
         className="relative w-full max-w-xl bg-white dark:bg-[#18191c] border-t sm:border border-rose-200 dark:border-zinc-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl p-4 sm:p-5 z-10 animate-in slide-in-from-bottom sm:zoom-in-95 duration-200 text-[#4c0519] dark:text-[#f3f4f6] flex flex-col max-h-[92vh] pb-[max(env(safe-area-inset-bottom,16px),16px)]"
       >
-        {/* Native Pull / Drag Indicator (Swipe down to dismiss) */}
+        {/* Native Pull / Drag Indicator */}
         <div
           className="w-full flex items-center justify-center pt-1 pb-2.5 -mt-1 cursor-grab active:cursor-grabbing touch-none select-none shrink-0"
           {...dragHandleProps}
         >
           <div className="w-12 h-1.5 bg-rose-300/80 dark:bg-zinc-600 hover:bg-rose-400 dark:hover:bg-zinc-500 rounded-full transition-colors" />
         </div>
-        
+
         {/* Header */}
         <div
           {...dragHandleProps}
@@ -198,12 +260,15 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
             </div>
 
             <div className="min-w-0 flex flex-col justify-center">
-              <div className="flex items-center gap-1.5 mb-0.5">
-                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-rose-500 text-white dark:bg-zinc-700 dark:text-zinc-200">
-                  {item.format.toUpperCase()}
+              <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+                <span
+                  className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
+                  style={{ backgroundColor: providerObj.badgeColor }}
+                >
+                  {providerObj.name}
                 </span>
                 <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                  100% Español
+                  Español • Mayor fidelidad auto
                 </span>
               </div>
 
@@ -232,10 +297,10 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
               <Loader2 className="w-8 h-8 animate-spin text-rose-500 dark:text-zinc-300" />
               <div className="space-y-1">
                 <p className="text-sm font-bold text-[#4c0519] dark:text-[#f3f4f6]">
-                  Consultando episodios en MangaDex...
+                  Buscando capítulos en español...
                 </p>
                 <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Buscando scans oficiales en español
+                  Seleccionando automáticamente los scans de mayor puntaje y fidelidad
                 </p>
               </div>
             </div>
@@ -261,11 +326,58 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
             </div>
           ) : (
             <>
+              {/* Packaging & Optimization Info Strip */}
+              <div className="p-2.5 rounded-2xl bg-rose-50/70 dark:bg-zinc-900/80 border border-rose-200/70 dark:border-zinc-800 space-y-2 shrink-0">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold flex items-center gap-1 text-[#4c0519] dark:text-zinc-200 truncate">
+                    <FolderOpen className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                    <span className="truncate">Carpeta: Mangas/{item.title}</span>
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    {settings.filterAdPages !== false && (
+                      <span className="flex items-center gap-0.5" title="Filtro de anuncios y créditos activo">
+                        <ShieldCheck className="w-3 h-3" /> Sin anuncios
+                      </span>
+                    )}
+                    {settings.imageOptimization !== 'original' && (
+                      <span className="flex items-center gap-0.5" title="Optimización de imágenes en el dispositivo">
+                        <Sparkles className="w-3 h-3" /> Optimizado
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                  {[
+                    { id: 'per-chapter', label: 'Por capítulo' },
+                    { id: 'per-volume', label: 'Por tomos' },
+                    { id: 'single-file', label: 'Archivo único' },
+                  ].map(opt => (
+                    <button
+                      key={opt.id}
+                      onClick={() => setPackagingMode(opt.id as MangaPackagingMode)}
+                      className={`py-1.5 px-2 rounded-xl font-bold transition-all cursor-pointer border ${
+                        packagingMode === opt.id
+                          ? 'bg-rose-500 text-white border-transparent dark:bg-zinc-100 dark:text-zinc-950 shadow-2xs'
+                          : 'bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-rose-200/60 dark:border-zinc-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Controls bar */}
               <div className="space-y-2 shrink-0">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-[#4c0519] dark:text-[#f3f4f6]">
                     {chapters.length} episodios disponibles
+                    {ownedChapterNums.size > 0 && (
+                      <span className="text-emerald-600 dark:text-emerald-400 ml-1.5">
+                        ({ownedChapterNums.size} ya guardados)
+                      </span>
+                    )}
                   </span>
                   <span className="font-semibold text-rose-600 dark:text-rose-400">
                     {selectedNums.size} seleccionados
@@ -273,10 +385,10 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
                 </div>
 
                 {/* Quick Selection Buttons */}
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <button
                     onClick={isAllSelected ? deselectAll : selectAll}
-                    className={`py-2 px-3.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+                    className={`py-1.5 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs ${
                       isAllSelected
                         ? 'bg-rose-500 text-white dark:bg-zinc-100 dark:text-zinc-950'
                         : 'bg-rose-100 hover:bg-rose-200 dark:bg-zinc-800 text-[#4c0519] dark:text-[#f3f4f6]'
@@ -284,21 +396,30 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
                   >
                     {isAllSelected ? (
                       <>
-                        <Square className="w-4 h-4 stroke-[2.5]" />
-                        <span>Deseleccionar todo</span>
+                        <Square className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>Limpiar</span>
                       </>
                     ) : (
                       <>
-                        <CheckSquare className="w-4 h-4 stroke-[2.5]" />
-                        <span>⚡ Marcar Todo ({chapters.length} cap.)</span>
+                        <CheckSquare className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>Todo ({chapters.length})</span>
                       </>
                     )}
                   </button>
 
+                  {ownedChapterNums.size > 0 && ownedChapterNums.size < chapters.length && (
+                    <button
+                      onClick={selectMissingOnly}
+                      className="py-1.5 px-2.5 rounded-xl text-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                    >
+                      Solo faltantes
+                    </button>
+                  )}
+
                   {chapters.length > 10 && (
                     <button
                       onClick={() => selectRange(10)}
-                      className="py-2 px-3 rounded-xl text-xs font-bold bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-rose-200/80 dark:border-zinc-700 hover:bg-rose-50 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
+                      className="py-1.5 px-2.5 rounded-xl text-xs font-bold bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-rose-200/80 dark:border-zinc-700 hover:bg-rose-50 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
                     >
                       Primeros 10
                     </button>
@@ -307,35 +428,45 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
                   {chapters.length > 25 && (
                     <button
                       onClick={() => selectRange(25)}
-                      className="py-2 px-3 rounded-xl text-xs font-bold bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-rose-200/80 dark:border-zinc-700 hover:bg-rose-50 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
+                      className="py-1.5 px-2.5 rounded-xl text-xs font-bold bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-rose-200/80 dark:border-zinc-700 hover:bg-rose-50 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
                     >
                       Primeros 25
                     </button>
                   )}
                 </div>
 
-                {/* Search / Filter input */}
-                {chapters.length > 15 && (
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                {/* Search & Range inputs */}
+                {chapters.length > 10 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        placeholder="Filtrar capítulo..."
+                        value={searchQuery}
+                        onChange={e => setSearchQuery(e.target.value)}
+                        className="w-full pl-8 pr-3 py-1.5 text-xs bg-rose-50/50 dark:bg-zinc-900 border border-rose-200/80 dark:border-zinc-800 rounded-xl focus:outline-rose-400 dark:focus:outline-zinc-600 text-slate-900 dark:text-zinc-100"
+                      />
+                    </div>
                     <input
                       type="text"
-                      placeholder="Filtrar por número o título de capítulo..."
-                      value={searchQuery}
-                      onChange={e => setSearchQuery(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-rose-50/50 dark:bg-zinc-900 border border-rose-200/80 dark:border-zinc-800 rounded-xl focus:outline-rose-400 dark:focus:outline-zinc-600 text-slate-900 dark:text-zinc-100"
+                      placeholder="Rango rápido (ej: 1-15, 20)"
+                      value={rangeInput}
+                      onChange={e => applyCustomRange(e.target.value)}
+                      className="w-full px-3 py-1.5 text-xs bg-rose-50/50 dark:bg-zinc-900 border border-rose-200/80 dark:border-zinc-800 rounded-xl focus:outline-rose-400 dark:focus:outline-zinc-600 text-slate-900 dark:text-zinc-100"
                     />
                   </div>
                 )}
               </div>
 
               {/* Scrollable Chapters List */}
-              <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 max-h-72">
+              <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 max-h-64">
                 {filteredChapters.map(ch => {
                   const isChecked = selectedNums.has(ch.chapter);
+                  const isOwned = ownedChapterNums.has(ch.chapter);
                   return (
                     <div
-                      key={ch.id}
+                      key={`${ch.providerId || 'src'}-${ch.id}`}
                       onClick={() => toggleChapter(ch.chapter)}
                       className={`p-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer select-none ${
                         isChecked
@@ -364,9 +495,18 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
                         </div>
                       </div>
 
-                      <span className="text-[10px] font-mono text-slate-500 dark:text-zinc-300 shrink-0">
-                        {ch.pages} págs
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isOwned && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-bold">
+                            Guardado
+                          </span>
+                        )}
+                        {ch.pages > 0 && (
+                          <span className="text-[10px] font-mono text-slate-500 dark:text-zinc-300">
+                            {ch.pages} págs
+                          </span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -393,8 +533,8 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
               <Download className="w-4 h-4 stroke-[2.5]" />
               <span className="truncate">
                 {selectedNums.size === chapters.length
-                  ? `⬇️ Descargar TODO (${chapters.length} cap.)`
-                  : `⬇️ Descargar (${selectedNums.size} cap.)`}
+                  ? `Descargar TODO (${chapters.length} cap.)`
+                  : `Descargar (${selectedNums.size} cap.)`}
               </span>
             </button>
           )}

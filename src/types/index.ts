@@ -1,5 +1,8 @@
 export type BookFormat = 'pdf' | 'cbz' | 'cbr' | 'zip' | 'epub' | 'txt' | 'md';
 
+export type MangaPackagingMode = 'per-chapter' | 'per-volume' | 'single-file';
+export type ImageOptimizationMode = 'balanced' | 'high_quality' | 'original';
+
 export interface Category {
   id: string;
   name: string;
@@ -38,6 +41,11 @@ export interface Book {
   series?: string; // Saga or Collection name
   seriesOrder?: number; // Volume or installment number in the series
   completedDate?: number; // timestamp when book was finished
+  localFolder?: string; // Dedicated folder name for this work (e.g. 'Solo Leveling')
+  nativePath?: string; // Relative path in Capacitor Filesystem
+  providerId?: string; // Source provider ID (e.g. 'mangadex', 'olympus', 'm440')
+  sourceId?: string; // Provider-specific manga ID or slug
+  chapterNumber?: number; // Chapter number when saved individually
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -73,6 +81,10 @@ export interface ReadingSettings {
   pageTransitionStyle?: PageTransitionStyle; // 'curl' | 'slide' | 'instant'
   dualPageMode?: DualPageMode; // 'auto' | 'always' | 'never'
   firstPageAsCover?: boolean; // Show page 1 standalone as cover in dual page mode
+  mangaPackagingMode?: MangaPackagingMode; // 'per-chapter' | 'per-volume' | 'single-file'
+  preferredLanguage?: 'es' | 'en'; // Preferred manga download language ('es' default)
+  filterAdPages?: boolean; // Smart filter for scanlation ads and credit pages
+  imageOptimization?: ImageOptimizationMode; // On-device image conversion/compression
 }
 
 export interface ReadingSession {

@@ -1,17 +1,28 @@
 import JSZip from 'jszip';
 import type { Book } from '../types';
-import { getBookFile, saveBookFile, saveBook } from './storage';
+import { getAllBooks, getBookFile, getSettings, saveBookFile, saveBook } from './storage';
 import { isImageFile } from './parsers/mangaParser';
 import { fetchOfficialCoverUrl, fetchCoverBlob } from './coverFetcher';
 import { generateBookFile, createDefaultBookChapters } from './catalog/generators';
-import { httpGetJson, httpGetBlob } from './httpClient';
+import { httpGetBlob } from './httpClient';
 import { findBestMangaDexManga, normalizeSearchTitle } from './mangaSearchService';
+import { getProvider } from './providers/providerRegistry';
+import type { ProviderId } from './providers/types';
+import { processMangaPage } from './imageProcessor';
 
 export interface ChapterInfo {
   id: string;
   chapter: number;
   title?: string;
   pages: number;
+  providerId?: ProviderId;
+  mangaId?: string;
+  volume?: number;
+  url?: string;
+  referer?: string;
+  scanlationGroup?: string;
+  qualityScore?: number;
+  language?: 'es' | 'en';
 }
 
 export interface MangaUpdateCheckResult {
@@ -33,19 +44,41 @@ export interface UpdateDownloadProgress {
   message: string;
 }
 
-// 1. Detect highest chapter number inside a local CBZ file
+// 1. Detect highest chapter number inside a local CBZ file or series folder
 export async function getLocalHighestChapter(book: Book): Promise<number> {
+  let highestChapter = book.chapterNumber || 0;
+
+  if (book.series) {
+    try {
+      const all = await getAllBooks();
+      for (const sibling of all) {
+        if (sibling.series?.trim().toLowerCase() === book.series.trim().toLowerCase()) {
+          if (sibling.chapterNumber && sibling.chapterNumber > highestChapter) {
+            highestChapter = sibling.chapterNumber;
+          }
+          if (sibling.seriesOrder && sibling.seriesOrder > highestChapter) {
+            highestChapter = sibling.seriesOrder;
+          }
+        }
+      }
+    } catch {}
+  }
+
   try {
-    const buffer = await getBookFile(book.fileStorageKey, { id: book.id, fileName: book.fileName });
-    if (!buffer) return 0;
+    const buffer = await getBookFile(book.fileStorageKey, {
+      id: book.id,
+      fileName: book.fileName,
+      nativePath: book.nativePath,
+      localFolder: book.localFolder,
+    });
+    if (!buffer) return highestChapter;
 
     const zip = await JSZip.loadAsync(buffer);
-    let highestChapter = 0;
 
     zip.forEach((path) => {
-      const match = path.match(/(?:ch|cap|chapter)[_ -]?0*(\d+)/i);
+      const match = path.match(/(?:ch|cap|chapter)[_ -]?0*(\d+(?:\.\d+)?)/i);
       if (match) {
-        const num = parseInt(match[1], 10);
+        const num = parseFloat(match[1]);
         if (!isNaN(num) && num > highestChapter) {
           highestChapter = num;
         }
@@ -55,17 +88,67 @@ export async function getLocalHighestChapter(book: Book): Promise<number> {
     return highestChapter;
   } catch (err) {
     console.warn('[MangaUpdate] Error reading local chapters:', err);
-    return 0;
+    return highestChapter;
   }
 }
 
-// 2. Check MangaDex for newly available chapters (prioritizes ES, then EN, NEVER unknown languages)
+// 2. Check configured provider (or MangaDex) for newly available chapters in Spanish
 export async function checkForNewEpisodes(book: Book): Promise<MangaUpdateCheckResult> {
-  const cleanTitle = normalizeSearchTitle(book.title);
+  const seriesTitle = book.series || book.title.replace(/\s*-\s*Cap\.\s*\d+.*$/i, '').trim();
+  const cleanTitle = normalizeSearchTitle(seriesTitle);
 
   try {
-    const match = await findBestMangaDexManga(book.title, { maxChaptersToFetch: 500 });
+    const settings = await getSettings();
+    const lang = settings.preferredLanguage || 'es';
     const localHighest = await getLocalHighestChapter(book);
+
+    // If book came from a specific provider (Olympus / M440 / MangaDex), query that provider directly
+    if (book.providerId && book.sourceId) {
+      const pid = book.providerId as ProviderId;
+      const provider = getProvider(pid);
+      const provChapters = await provider.getChapters(
+        {
+          id: book.sourceId,
+          providerId: pid,
+          providerName: provider.name,
+          title: seriesTitle,
+          category: 'manga',
+        },
+        lang,
+        true
+      );
+
+      const newChapters: ChapterInfo[] = provChapters
+        .filter(c => c.chapter > localHighest)
+        .map(c => ({
+          id: c.id,
+          chapter: c.chapter,
+          title: c.title,
+          pages: c.pages,
+          providerId: c.providerId,
+          mangaId: c.mangaId,
+          volume: c.volume,
+          url: c.url,
+          referer: c.referer,
+          scanlationGroup: c.scanlationGroup,
+          qualityScore: c.qualityScore,
+          language: c.language,
+        }));
+
+      const hasUpdates = newChapters.length > 0;
+      return {
+        hasUpdates,
+        mangaTitle: cleanTitle,
+        currentHighestChapter: localHighest,
+        totalAvailableChapters: provChapters.length,
+        newChapters,
+        message: hasUpdates
+          ? `¡Se encontraron ${newChapters.length} episodios nuevos en ${provider.name}!`
+          : `Tu manga ya está al día en ${provider.name}. Tienes hasta el capítulo ${localHighest}.`,
+      };
+    }
+
+    const match = await findBestMangaDexManga(seriesTitle, { maxChaptersToFetch: 500 });
 
     if (!match || match.chapters.length === 0) {
       const isComic =
@@ -78,8 +161,8 @@ export async function checkForNewEpisodes(book: Book): Promise<MangaUpdateCheckR
         totalAvailableChapters: localHighest || 1,
         newChapters: [],
         message: isComic
-          ? `«${book.title}» es un cómic occidental no alojado en MangaDex (servidor de manga y manhwa).`
-          : `«${book.title}» no cuenta con episodios traducidos al español en MangaDex.`,
+          ? `«${seriesTitle}» es un cómic occidental no alojado en MangaDex (servidor de manga y manhwa).`
+          : `«${seriesTitle}» no cuenta con episodios traducidos al español en MangaDex.`,
       };
     }
 
@@ -95,6 +178,9 @@ export async function checkForNewEpisodes(book: Book): Promise<MangaUpdateCheckR
             chapter: chNum,
             title: ch.attributes.title || `Capítulo ${chNum}`,
             pages,
+            providerId: 'mangadex',
+            mangaId: match.mangaId,
+            language: match.language,
           });
         }
       }
@@ -139,7 +225,17 @@ export async function downloadAndMergeNewEpisodes(
   newChapters: ChapterInfo[],
   onProgress?: (p: UpdateDownloadProgress) => void
 ): Promise<{ updatedBook: Book; addedPages: number }> {
-  const buffer = await getBookFile(book.fileStorageKey, { id: book.id, fileName: book.fileName });
+  const settings = await getSettings();
+  const filterAds = settings.filterAdPages !== false;
+  const optimization = settings.imageOptimization || 'balanced';
+  const workFolder = book.localFolder || book.series || book.title;
+
+  const buffer = await getBookFile(book.fileStorageKey, {
+    id: book.id,
+    fileName: book.fileName,
+    nativePath: book.nativePath,
+    localFolder: book.localFolder,
+  });
   if (!buffer) {
     throw new Error('No se pudo cargar el archivo local del manga para actualizar.');
   }
@@ -180,6 +276,8 @@ export async function downloadAndMergeNewEpisodes(
   for (let chIdx = 0; chIdx < newChapters.length; chIdx++) {
     const ch = newChapters[chIdx];
     const chNum = ch.chapter;
+    const pid = (ch.providerId || book.providerId || 'mangadex') as ProviderId;
+    const provider = getProvider(pid);
 
     onProgress?.({
       currentChapterNum: chNum,
@@ -192,30 +290,48 @@ export async function downloadAndMergeNewEpisodes(
     });
 
     try {
-      const atHomeData = await httpGetJson(`https://api.mangadex.org/at-home/server/${ch.id}`, {
-        timeoutMs: 12000,
-      });
-      const pageFiles: string[] = atHomeData?.chapter?.dataSaver || atHomeData?.chapter?.data || [];
+      const pageUrls = await provider.getPageUrls(
+        {
+          id: ch.id,
+          providerId: pid,
+          mangaId: ch.mangaId || book.sourceId || '',
+          chapter: ch.chapter,
+          volume: ch.volume,
+          title: ch.title,
+          pages: ch.pages,
+          url: ch.url,
+          referer: ch.referer,
+          language: ch.language || 'es',
+        },
+        true
+      );
 
       // Download chapter pages in concurrent batches of 3
       const CONCURRENCY = 3;
-      for (let i = 0; i < pageFiles.length; i += CONCURRENCY) {
-        const chunk = pageFiles.slice(i, i + CONCURRENCY);
+      for (let i = 0; i < pageUrls.length; i += CONCURRENCY) {
+        const chunk = pageUrls.slice(i, i + CONCURRENCY);
         await Promise.all(
-          chunk.map(async (file, cIdx) => {
+          chunk.map(async (pageUrl, cIdx) => {
             const pIdx = i + cIdx;
-            const pageUrl = `${atHomeData.baseUrl}/data-saver/${atHomeData.chapter.hash}/${file}`;
-
             try {
-              const blob = await httpGetBlob(pageUrl, { timeoutMs: 15000 });
-              if (blob && blob.size > 500) {
-                const ext = file.split('.').pop() || 'jpg';
-                const paddedCh = String(Math.floor(chNum)).padStart(4, '0');
-                const paddedPage = String(pIdx + 1).padStart(3, '0');
-                const entryName = `ch_${paddedCh}_p${paddedPage}.${ext}`;
-
-                zip.file(entryName, blob);
-                totalAddedPages++;
+              const rawBlob = await httpGetBlob(pageUrl, {
+                timeoutMs: 18000,
+                headers: ch.referer ? { Referer: ch.referer } : undefined,
+                promptOnChallenge: true,
+                siteName: provider.name,
+              });
+              if (rawBlob && rawBlob.size > 500) {
+                const processed = await processMangaPage(pageUrl, rawBlob, pIdx, pageUrls.length, {
+                  filterAds,
+                  optimization,
+                });
+                if (!processed.skip && processed.blob) {
+                  const paddedCh = String(Math.floor(chNum)).padStart(4, '0');
+                  const paddedPage = String(pIdx + 1).padStart(3, '0');
+                  const entryName = `ch_${paddedCh}_p${paddedPage}.${processed.ext}`;
+                  zip.file(entryName, processed.blob);
+                  totalAddedPages++;
+                }
               }
             } catch (pageErr) {
               console.warn(`[MangaUpdate] Failed page ${pIdx + 1} of ch ${chNum}:`, pageErr);
@@ -223,7 +339,7 @@ export async function downloadAndMergeNewEpisodes(
           })
         );
 
-        const chapterProgress = Math.min(1, (i + CONCURRENCY) / Math.max(1, pageFiles.length));
+        const chapterProgress = Math.min(1, (i + CONCURRENCY) / Math.max(1, pageUrls.length));
         const overallPercent = Math.round(
           ((chIdx + chapterProgress) / totalChaptersToDownload) * 100
         );
@@ -232,14 +348,14 @@ export async function downloadAndMergeNewEpisodes(
           currentChapterNum: chNum,
           currentChapterIndex: chIdx + 1,
           totalChaptersToDownload,
-          currentPageIndex: Math.min(pageFiles.length, i + CONCURRENCY),
-          totalPagesInChapter: pageFiles.length,
+          currentPageIndex: Math.min(pageUrls.length, i + CONCURRENCY),
+          totalPagesInChapter: pageUrls.length,
           percent: overallPercent,
-          message: `Descargando episodio ${chNum}: pág. ${Math.min(pageFiles.length, i + CONCURRENCY)} de ${pageFiles.length} (${overallPercent}%)...`,
+          message: `Descargando episodio ${chNum}: pág. ${Math.min(pageUrls.length, i + CONCURRENCY)} de ${pageUrls.length} (${overallPercent}%)...`,
         });
 
         // Respectful pacing
-        if (i + CONCURRENCY < pageFiles.length) {
+        if (i + CONCURRENCY < pageUrls.length) {
           await new Promise(r => setTimeout(r, 60));
         }
       }
@@ -252,7 +368,7 @@ export async function downloadAndMergeNewEpisodes(
           zip.forEach((path, entry) => {
             if (!entry.dir && isImageFile(path)) countPages++;
           });
-          await saveBookFile(book.id, book.fileName, incrementalBlob);
+          await saveBookFile(book.id, book.fileName, incrementalBlob, workFolder);
           const progressiveBook: Book = {
             ...book,
             coverUrl: officialCoverUrl || book.coverUrl,
@@ -291,7 +407,7 @@ export async function downloadAndMergeNewEpisodes(
   });
 
   // Save updated file in IndexedDB / Filesystem
-  await saveBookFile(book.id, book.fileName, updatedBlob);
+  await saveBookFile(book.id, book.fileName, updatedBlob, workFolder);
 
   // Update book metadata with real official cover
   const updatedBook: Book = {

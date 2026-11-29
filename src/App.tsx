@@ -21,8 +21,9 @@ import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { ReaderContainer } from './components/Reader/ReaderContainer';
 import { ReaderErrorBoundary } from './components/ReaderErrorBoundary';
 import { PullToRefresh } from './components/PullToRefresh';
+import { CaptchaChallengeModal } from './components/CaptchaChallengeModal';
 import type { Book } from './types';
-import { Loader2, CheckCircle2, Layers, ArrowLeft, Download, Play, X } from 'lucide-react';
+import { Loader2, CheckCircle2, Layers, ArrowLeft, Download, Play, X, MoreVertical, BookOpen } from 'lucide-react';
 import { useBackHandler, subscribeExitToast } from './services/backButton';
 import { downloadQueue, type QueueState, type QueueItem } from './services/downloadQueue';
 import { getAllBooks } from './services/storage';
@@ -41,7 +42,14 @@ const LibraryView: React.FC = () => {
   const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [selectedBookForDetails, setSelectedBookForDetails] = useState<Book | null>(null);
   const [showExitToast, setShowExitToast] = useState(false);
-  const [groupBySeries, setGroupBySeries] = useState(false);
+  const [groupBySeries, setGroupBySeries] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('reader_group_by_series');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
   const [selectedSeriesName, setSelectedSeriesName] = useState<string | null>(null);
   const [queueState, setQueueState] = useState<QueueState>(downloadQueue.getState());
   const [downloadCompleteToast, setDownloadCompleteToast] = useState<{ title: string; item: QueueItem } | null>(null);
@@ -276,16 +284,24 @@ const LibraryView: React.FC = () => {
                 {/* Toggle Group by Series */}
                 {hasAnySeries && !selectedSeriesName && (
                   <button
-                    onClick={() => setGroupBySeries(prev => !prev)}
+                    onClick={() =>
+                      setGroupBySeries(prev => {
+                        const next = !prev;
+                        try {
+                          localStorage.setItem('reader_group_by_series', String(next));
+                        } catch {}
+                        return next;
+                      })
+                    }
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl font-bold transition-all cursor-pointer ${
                       groupBySeries
                         ? 'bg-purple-600 text-white shadow-xs'
                         : 'bg-rose-100/70 dark:bg-zinc-800 text-[#881337] dark:text-zinc-300 hover:bg-rose-100'
                     }`}
-                    title="Agrupar tomos por saga o colección"
+                    title="Agrupar capítulos y tomos en su carpeta por obra"
                   >
                     <Layers className="w-3.5 h-3.5" />
-                    <span>{groupBySeries ? 'Agrupado por Sagas' : 'Ver por Sagas'}</span>
+                    <span>{groupBySeries ? 'Carpetas por Obra' : 'Ver por Carpetas'}</span>
                   </button>
                 )}
 
@@ -298,13 +314,13 @@ const LibraryView: React.FC = () => {
               </div>
             </div>
 
-            {/* Sagas View (Folder Cards) */}
-            {groupBySeries && !selectedSeriesName ? (
+            {/* Sagas / Work Folders View */}
+            {groupBySeries && !selectedSeriesName && hasAnySeries ? (
               <div className="space-y-6">
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-purple-800 dark:text-purple-400 mb-3 flex items-center gap-1.5">
-                    <Layers className="w-4 h-4" />
-                    <span>Colecciones y Sagas ({Object.keys(seriesGroups.map).length})</span>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-rose-900/70 dark:text-zinc-400 mb-3 flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-rose-500" />
+                    <span>Carpetas por Obra ({Object.keys(seriesGroups.map).length})</span>
                   </h4>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-4">
                     {(Object.entries(seriesGroups.map) as [string, Book[]][]).map(([sName, sBooks]) => {
@@ -312,30 +328,63 @@ const LibraryView: React.FC = () => {
                         sBooks.reduce((acc: number, b: Book) => acc + (b.progress || 0), 0) / Math.max(1, sBooks.length)
                       );
                       const cover = sBooks[0]?.coverUrl;
+                      const resumeTarget =
+                        sBooks.find(b => b.progress > 0 && b.progress < 100) ||
+                        sBooks.find(b => b.progress === 0) ||
+                        sBooks[0];
 
                       return (
                         <div
                           key={sName}
                           onClick={() => setSelectedSeriesName(sName)}
-                          className="group relative cursor-pointer p-3 rounded-2xl bg-gradient-to-br from-purple-500/10 via-rose-500/5 to-purple-500/15 dark:from-zinc-900 dark:to-zinc-800 border border-purple-300/60 dark:border-purple-500/30 hover:border-purple-500 dark:hover:border-purple-400 transition-all hover:scale-102 flex flex-col justify-between gap-2 shadow-sm"
+                          className="group relative cursor-pointer p-2.5 rounded-2xl bg-white/90 dark:bg-zinc-900/90 border border-rose-200/80 dark:border-zinc-800 hover:border-rose-400 dark:hover:border-rose-500/60 transition-all hover:-translate-y-1 flex flex-col justify-between gap-2 shadow-sm"
                         >
-                          <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-purple-900/10 flex items-center justify-center">
+                          <div className="relative aspect-[3/4.2] rounded-xl overflow-hidden bg-rose-100/60 dark:bg-zinc-800 flex items-center justify-center">
                             {cover ? (
-                              <img src={cover} alt={sName} className="w-full h-full object-cover" />
+                              <img src={cover} alt={sName} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                             ) : (
-                              <Layers className="w-10 h-10 text-purple-400" />
+                              <Layers className="w-10 h-10 text-rose-400" />
                             )}
-                            <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-purple-600/90 text-white font-bold text-[10px] uppercase shadow-xs">
-                              {sBooks.length} tomos
+                            <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-xs text-white font-bold text-[10px] uppercase shadow-xs">
+                              {sBooks.some(b => b.chapterNumber !== undefined)
+                                ? `${sBooks.length} cap.`
+                                : `${sBooks.length} tomos`}
                             </div>
+
+                            {/* 1-Tap Resume Button on Folder */}
+                            {resumeTarget && (
+                              <button
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  openReader(resumeTarget);
+                                }}
+                                className="absolute bottom-2 right-2 flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500 hover:bg-rose-600 text-white font-bold text-[10px] shadow-md active:scale-95 transition-transform cursor-pointer"
+                                title={`Reanudar ${resumeTarget.title}`}
+                              >
+                                <Play className="w-2.5 h-2.5 fill-white" />
+                                <span>
+                                  {resumeTarget.chapterNumber !== undefined
+                                    ? `Cap. ${resumeTarget.chapterNumber}`
+                                    : 'Leer'}
+                                </span>
+                              </button>
+                            )}
                           </div>
-                          <div>
+                          <div className="px-0.5">
                             <h4 className="font-extrabold text-xs sm:text-sm line-clamp-1 text-[#4c0519] dark:text-[#f3f4f6]">
                               {sName}
                             </h4>
-                            <p className="text-[10px] text-purple-700 dark:text-purple-300 font-semibold">
-                              {avgProgress}% completado
-                            </p>
+                            <div className="flex items-center gap-2 mt-1">
+                              <div className="flex-1 h-1 bg-rose-100 dark:bg-zinc-800 rounded-full overflow-hidden">
+                                <div
+                                  className="h-full bg-rose-500 rounded-full"
+                                  style={{ width: `${avgProgress}%` }}
+                                />
+                              </div>
+                              <span className="text-[10px] text-slate-600 dark:text-zinc-400 font-bold shrink-0">
+                                {avgProgress}%
+                              </span>
+                            </div>
                           </div>
                         </div>
                       );
@@ -354,6 +403,7 @@ const LibraryView: React.FC = () => {
                         <BookCard
                           key={book.id}
                           book={book}
+                          onRead={b => openReader(b)}
                           onOpenDetails={b => setSelectedBookForDetails(b)}
                         />
                       ))}
@@ -361,6 +411,146 @@ const LibraryView: React.FC = () => {
                   </div>
                 )}
               </div>
+            ) : selectedSeriesName && displayBooks.some(b => b.chapterNumber !== undefined) ? (
+              /* Clean Chapter List inside Series Folder (Don't Make Me Think) */
+              (() => {
+                const firstBook = displayBooks[0];
+                const resumeTarget =
+                  displayBooks.find(b => b.progress > 0 && b.progress < 100) ||
+                  displayBooks.find(b => b.progress === 0) ||
+                  firstBook;
+                const completedChapters = displayBooks.filter(
+                  b => b.progress >= 100 || (b.currentPage >= b.totalPages && b.totalPages > 1)
+                ).length;
+
+                return (
+                  <div className="max-w-4xl mx-auto space-y-4">
+                    {/* Series Header Banner */}
+                    <div className="relative overflow-hidden rounded-3xl bg-white/95 dark:bg-zinc-900/95 border border-rose-200/80 dark:border-zinc-800 p-4 flex items-center gap-4 shadow-sm">
+                      {firstBook?.coverUrl && (
+                        <img
+                          src={firstBook.coverUrl}
+                          alt=""
+                          aria-hidden="true"
+                          className="absolute inset-0 w-full h-full object-cover blur-2xl scale-125 opacity-15 pointer-events-none"
+                        />
+                      )}
+                      <div className="relative w-16 sm:w-20 aspect-[3/4.2] rounded-xl overflow-hidden shadow-md shrink-0 bg-rose-100 dark:bg-zinc-800">
+                        {firstBook?.coverUrl ? (
+                          <img src={firstBook.coverUrl} alt={selectedSeriesName} className="w-full h-full object-cover" />
+                        ) : (
+                          <BookOpen className="w-6 h-6 text-rose-400 m-auto" />
+                        )}
+                      </div>
+
+                      <div className="relative flex-1 min-w-0 space-y-1.5">
+                        <h3 className="text-base sm:text-lg font-black text-[#4c0519] dark:text-white line-clamp-1">
+                          {selectedSeriesName}
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium">
+                          {displayBooks.length} capítulos guardados • {completedChapters} leídos
+                        </p>
+                        <div className="flex items-center gap-2 pt-1 flex-wrap">
+                          {resumeTarget && (
+                            <button
+                              onClick={() => openReader(resumeTarget)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 text-white font-bold text-xs shadow-sm active:scale-95 transition-transform cursor-pointer"
+                            >
+                              <Play className="w-3.5 h-3.5 fill-white" />
+                              <span>
+                                {resumeTarget.progress > 0 && resumeTarget.progress < 100
+                                  ? `Continuar Cap. ${resumeTarget.chapterNumber ?? resumeTarget.seriesOrder}`
+                                  : `Leer Cap. ${resumeTarget.chapterNumber ?? resumeTarget.seriesOrder}`}
+                              </span>
+                            </button>
+                          )}
+                          {firstBook && (
+                            <button
+                              onClick={() => setSelectedBookForDetails(firstBook)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 dark:bg-zinc-800 text-[#4c0519] dark:text-zinc-200 border border-rose-200/80 dark:border-zinc-700 font-bold text-xs cursor-pointer hover:bg-rose-100 dark:hover:bg-zinc-700 transition-colors"
+                            >
+                              <span>Opciones / Más episodios</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Scannable Chapter Rows */}
+                    <div className="space-y-2">
+                      {displayBooks.map((chBook: Book) => {
+                        const isDone =
+                          chBook.progress >= 100 ||
+                          (chBook.currentPage >= chBook.totalPages && chBook.totalPages > 1);
+                        const isReading = chBook.progress > 0 && !isDone;
+                        const chLabel =
+                          chBook.chapterNumber !== undefined
+                            ? `Capítulo ${chBook.chapterNumber}`
+                            : chBook.title;
+
+                        return (
+                          <div
+                            key={chBook.id}
+                            onClick={() => openReader(chBook)}
+                            className={`flex items-center justify-between gap-3 p-3 rounded-2xl border transition-all cursor-pointer active:scale-[0.99] ${
+                              isDone
+                                ? 'bg-white/60 dark:bg-zinc-900/50 border-rose-200/50 dark:border-zinc-800/70 opacity-75 hover:opacity-100'
+                                : isReading
+                                ? 'bg-rose-50/80 dark:bg-zinc-900 border-rose-300 dark:border-rose-500/40 shadow-xs'
+                                : 'bg-white/95 dark:bg-zinc-900/90 border-rose-200/80 dark:border-zinc-800 hover:border-rose-400 dark:hover:border-zinc-600'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 font-black text-xs ${
+                                  isDone
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                    : isReading
+                                    ? 'bg-rose-500 text-white'
+                                    : 'bg-rose-100 dark:bg-zinc-800 text-[#4c0519] dark:text-zinc-200'
+                                }`}
+                              >
+                                {isDone ? (
+                                  <CheckCircle2 className="w-4 h-4" />
+                                ) : (
+                                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                                )}
+                              </div>
+
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-bold text-[#4c0519] dark:text-zinc-100 truncate">
+                                  {chLabel}
+                                  {chBook.title.includes('—') && (
+                                    <span className="font-normal text-slate-500 dark:text-zinc-400 ml-1.5">
+                                      — {chBook.title.split('—').slice(1).join('—').trim()}
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
+                                  {chBook.totalPages} páginas
+                                  {isReading && ` • Pág. ${chBook.currentPage}/${chBook.totalPages} (${chBook.progress}%)`}
+                                  {isDone && ' • Leído'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <button
+                              onClick={e => {
+                                e.stopPropagation();
+                                setSelectedBookForDetails(chBook);
+                              }}
+                              className="p-2 rounded-xl text-slate-400 hover:text-[#4c0519] dark:hover:text-white hover:bg-rose-100/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+                              title="Opciones del capítulo"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()
             ) : (
               /* Regular or Selected Series Book Catalog: Grid or List */
               viewMode === 'grid' ? (
@@ -576,6 +766,9 @@ const LibraryView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Global Human Challenge / CAPTCHA Window */}
+      <CaptchaChallengeModal />
     </div>
   );
 };

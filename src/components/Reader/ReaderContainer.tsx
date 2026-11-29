@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -11,6 +11,7 @@ import {
   Type,
   Volume2,
   Scroll,
+  Play,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { getBookFile } from '../../services/storage';
@@ -33,7 +34,26 @@ import { DictionaryModal } from './DictionaryModal';
 import { useBackHandler } from '../../services/backButton';
 
 export const ReaderContainer: React.FC = () => {
-  const { activeBook, closeReader, updateBookProgress, settings, updateSettings, addBookmark, removeBookmark, editBook } = useApp();
+  const { activeBook, books, openReader, closeReader, updateBookProgress, settings, updateSettings, addBookmark, removeBookmark, editBook } = useApp();
+
+  // Compute next chapter/volume in the same series for 1-tap continuous reading
+  const nextSeriesBook = useMemo(() => {
+    if (!activeBook?.series) return undefined;
+    const seriesLower = activeBook.series.trim().toLowerCase();
+    const currentOrder = activeBook.seriesOrder ?? activeBook.chapterNumber ?? 0;
+    const candidates = books
+      .filter(
+        b =>
+          b.id !== activeBook.id &&
+          b.series?.trim().toLowerCase() === seriesLower &&
+          (b.seriesOrder ?? b.chapterNumber ?? 0) > currentOrder
+      )
+      .sort(
+        (a, b) =>
+          (a.seriesOrder ?? a.chapterNumber ?? 0) - (b.seriesOrder ?? b.chapterNumber ?? 0)
+      );
+    return candidates[0];
+  }, [activeBook, books]);
 
   const [fileBuffer, setFileBuffer] = useState<ArrayBuffer | null>(null);
   const [loadingFile, setLoadingFile] = useState(true);
@@ -164,7 +184,14 @@ export const ReaderContainer: React.FC = () => {
 
     getBookFile(
       bookStorageKey,
-      activeBook ? { id: activeBook.id, fileName: activeBook.fileName } : undefined
+      activeBook
+        ? {
+            id: activeBook.id,
+            fileName: activeBook.fileName,
+            nativePath: activeBook.nativePath,
+            localFolder: activeBook.localFolder,
+          }
+        : undefined
     )
       .then(buffer => {
         if (isMounted) {
@@ -875,6 +902,27 @@ export const ReaderContainer: React.FC = () => {
         currentPageText={currentPageText}
       />
 
+      {/* Floating 1-Tap Next Chapter Pill when reaching the end of a chapter */}
+      {nextSeriesBook && currentPage >= totalPages && totalPages > 1 && !showCompletedModal && (
+        <button
+          type="button"
+          onClick={e => {
+            e.stopPropagation();
+            openReader(nextSeriesBook);
+          }}
+          className={`fixed right-4 z-40 flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white font-black text-xs shadow-xl shadow-rose-500/30 active:scale-95 transition-all cursor-pointer animate-in fade-in slide-in-from-bottom-2 ${
+            showControls ? 'bottom-36' : 'bottom-8'
+          }`}
+        >
+          <Play className="w-3.5 h-3.5 fill-white" />
+          <span>
+            {nextSeriesBook.chapterNumber !== undefined
+              ? `Siguiente: Cap. ${nextSeriesBook.chapterNumber}`
+              : `Siguiente: ${nextSeriesBook.title}`}
+          </span>
+        </button>
+      )}
+
       {/* Book Completion Celebration Modal (Rating & Review) */}
       <BookCompletedModal
         isOpen={showCompletedModal}
@@ -883,6 +931,8 @@ export const ReaderContainer: React.FC = () => {
           setShowCompletedModal(false);
         }}
         book={activeBook}
+        nextBook={nextSeriesBook}
+        onOpenNextBook={nextSeriesBook ? () => openReader(nextSeriesBook) : undefined}
         onSaveRatingAndReview={handleSaveRatingAndReview}
       />
 

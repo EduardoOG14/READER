@@ -251,6 +251,15 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
 
+          {/* Quick Import (+) on Mobile */}
+          <button
+            onClick={onOpenImport}
+            className="sm:hidden p-2 rounded-2xl bg-rose-500/10 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300 active:scale-95 transition-all cursor-pointer"
+            title="Importar archivo local"
+          >
+            <Plus className="w-5 h-5 stroke-[2.4]" />
+          </button>
+
           {/* 3. Dark / Light Theme Toggle */}
           <button
             onClick={toggleTheme}
@@ -258,7 +267,7 @@ export const Header: React.FC<HeaderProps> = ({
             title={settings.theme === 'dark' ? 'Modo Claro' : 'Modo Oscuro'}
           >
             {settings.theme === 'dark' ? (
-              <Sun className="w-5 h-5 text-zinc-300 hover:rotate-45 transition-transform" />
+              <Sun className="w-5 h-5 text-amber-300 hover:rotate-45 transition-transform" />
             ) : (
               <Moon className="w-5 h-5 text-rose-500 hover:-rotate-12 transition-transform" />
             )}

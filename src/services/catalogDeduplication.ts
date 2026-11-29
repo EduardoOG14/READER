@@ -144,8 +144,15 @@ export function isBookOwned(catalogItem: CatalogItem, ownedBooks: Book[]): Book 
   if (!catalogKey) return undefined;
 
   return ownedBooks.find(b => {
-    // Exact ID match
+    // Exact ID or provider sourceId match
     if (b.id === catalogItem.id) return true;
+    if (catalogItem.sourceId && b.sourceId === catalogItem.sourceId) return true;
+
+    // Match series folder name (for per-chapter / per-volume downloads)
+    if (b.series) {
+      const seriesKey = normalizeBookKey(b.series);
+      if (seriesKey && seriesKey === catalogKey) return true;
+    }
 
     // Normalized title match
     const ownedKey = normalizeBookKey(b.title);

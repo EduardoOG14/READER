@@ -1029,7 +1029,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
         <EpisodeSelectorModal
           item={{
             id: book.id,
-            title: book.title,
+            title: book.series || book.title,
             author: book.author || '',
             genre: 'Manga / Cómic',
             badgeText: 'MANGA',
@@ -1039,6 +1039,8 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
             description: book.description || '',
             coverGradient: { from: '#f43f5e', to: '#be123c', accent: '#f43f5e' },
             coverUrl: coverUrl || book.coverUrl,
+            providerId: book.providerId as any,
+            sourceId: book.sourceId,
           }}
           isOpen={isEpisodeSelectorOpen}
           onClose={() => setIsEpisodeSelectorOpen(false)}

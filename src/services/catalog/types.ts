@@ -1,4 +1,5 @@
 import type { BookFormat } from '../../types';
+import type { ProviderId } from '../providers/types';
 
 export interface CatalogItem {
   id: string;
@@ -14,6 +15,9 @@ export interface CatalogItem {
   badgeText: string;
   coverUrl?: string;
   tags?: string[];
+  providerId?: ProviderId;
+  sourceId?: string;
+  sourceUrl?: string;
   createFile?: (onProgress?: (msg: string, percent: number) => void) => Promise<File>;
 }
 
