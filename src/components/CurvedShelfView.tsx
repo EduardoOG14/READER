@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Play, BookOpen, Layers, SlidersHorizontal, Lock, Bell } from 'lucide-react';
 import type { Book } from '../types';
 import { isCoarseTouchDevice, isPerfLiteActive } from '../services/devicePerformance';
@@ -89,6 +89,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
   const initialVirtual = count > 1 && totalV > count ? initialReal + count : initialReal;
 
   const [activeRealIdx, setActiveRealIdx] = useState<number>(initialReal);
+  const [failedCovers, setFailedCovers] = useState<Record<string, true>>({});
 
   // Sliding window of mounted slots around activeRealIdx (smaller on mobile/low-end phones for smooth GPU compositing)
   const isTouch = isCoarseTouchDevice();
@@ -111,6 +112,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
 
   const visibleVIndicesRef = useRef<number[]>([]);
   const wakeRef = useRef<(() => void) | null>(null);
+  const drawNowRef = useRef<(() => void) | null>(null);
   const prevCountRef = useRef<number>(count);
   const prevFirstIdRef = useRef<string | undefined>(items[0]?.id);
 
@@ -196,9 +198,10 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     });
   }, [activeRealIdx]);
 
-  // Sync mounted slot indices & wake rAF loop whenever visibleSlots updates
-  useEffect(() => {
+  // Synchronously position newly mounted slots BEFORE browser paint to eliminate flicker/vanishing covers
+  useLayoutEffect(() => {
     visibleVIndicesRef.current = visibleSlots.map(s => s.vIdx);
+    drawNowRef.current?.();
     wakeRef.current?.();
   }, [visibleSlots]);
 
@@ -469,10 +472,16 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         rafId = requestAnimationFrame(frame);
       }
     };
+    drawNowRef.current = () => {
+      lastTime = performance.now();
+      frame(lastTime);
+    };
     wakeRef.current = wake;
+    drawNowRef.current();
     wake();
 
     return () => {
+      drawNowRef.current = null;
       wakeRef.current = null;
       if (rafId) cancelAnimationFrame(rafId);
       ro.disconnect();
@@ -683,101 +692,127 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
               }}
               onClick={() => handleTapeClick(vIdx, realIdx)}
               className="absolute left-0 top-0 w-0 h-0 cursor-pointer"
-              style={{ transformStyle: 'preserve-3d' }}
+              style={{ transformStyle: 'preserve-3d', display: 'none' }}
             >
-              {/* Dynamic Editorial Spine (.sp) */}
+              {/* White Editorial Book Spine (.sp) — no overflow:hidden on the 3D backface element itself */}
               <div
-                className="shelf-face shelf-sp absolute overflow-hidden flex flex-col items-center justify-between py-2 px-1 border border-white/10"
+                className="shelf-face shelf-sp absolute"
                 style={{
-                  backgroundColor: 'var(--sheet)',
-                  color: 'var(--ink)',
+                  backgroundColor: '#FAFAFA',
+                  color: '#141414',
+                  border: '1px solid rgba(20, 20, 20, 0.22)',
                 }}
               >
-                {/* Miniature top cover accent */}
-                <div className="w-full h-[14%] rounded-[2px] overflow-hidden bg-black/10 shrink-0">
-                  {item.coverUrl ? (
-                    <img
-                      src={item.coverUrl}
-                      alt=""
-                      className="w-full h-full object-cover"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  ) : item.coverGradient ? (
-                    <div
-                      className="w-full h-full"
-                      style={{
-                        background: `linear-gradient(135deg, ${item.coverGradient.from}, ${item.coverGradient.to})`,
-                      }}
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-rose-500/20" />
-                  )}
-                </div>
+                <div className="w-full h-full overflow-hidden rounded-[2px] flex flex-col items-center justify-between py-2 px-1">
+                  {/* Miniature top cover accent */}
+                  <div className="w-full h-[14%] rounded-[2px] overflow-hidden bg-black/10 shrink-0">
+                    {item.coverUrl && !failedCovers[item.coverUrl] ? (
+                      <img
+                        src={item.coverUrl}
+                        alt=""
+                        className="w-full h-full object-cover"
+                        onError={() => {
+                          if (item.coverUrl) {
+                            setFailedCovers(prev =>
+                              prev[item.coverUrl!] ? prev : { ...prev, [item.coverUrl!]: true }
+                            );
+                          }
+                        }}
+                      />
+                    ) : item.coverGradient ? (
+                      <div
+                        className="w-full h-full"
+                        style={{
+                          background: `linear-gradient(135deg, ${item.coverGradient.from}, ${item.coverGradient.to})`,
+                        }}
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-rose-500/25" />
+                    )}
+                  </div>
 
-                {/* Vertical condensed title */}
-                <div
-                  className="flex-1 flex items-center justify-center overflow-hidden py-1"
-                  style={{ writingMode: 'vertical-rl' }}
-                >
-                  <span className="font-bold text-[10px] tracking-[0.06em] uppercase line-clamp-1 max-h-full">
-                    {item.title}
-                  </span>
-                </div>
-
-                {/* Bottom format badge */}
-                <div className="w-full flex flex-col items-center gap-0.5 shrink-0">
-                  <span className="text-[7px] font-bold tracking-widest uppercase opacity-60">
-                    {item.chapterCount ? `${item.chapterCount}C` : `${item.progress}%`}
-                  </span>
-                  <span
-                    className="text-[7px] font-extrabold px-1 py-0.5 border tracking-wider uppercase leading-none"
-                    style={{ borderColor: 'var(--rule)' }}
+                  {/* Vertical condensed title */}
+                  <div
+                    className="flex-1 flex items-center justify-center overflow-hidden py-1"
+                    style={{ writingMode: 'vertical-rl' }}
                   >
-                    {item.formatBadge || item.primaryBook?.format || 'LIB'}
-                  </span>
+                    <span
+                      className="font-bold text-[10px] tracking-[0.06em] uppercase line-clamp-1 max-h-full"
+                      style={{ color: '#141414' }}
+                    >
+                      {item.title}
+                    </span>
+                  </div>
+
+                  {/* Bottom format badge */}
+                  <div className="w-full flex flex-col items-center gap-0.5 shrink-0">
+                    <span
+                      className="text-[7px] font-bold tracking-widest uppercase"
+                      style={{ color: 'rgba(20, 20, 20, 0.65)' }}
+                    >
+                      {item.chapterCount ? `${item.chapterCount}C` : `${item.progress}%`}
+                    </span>
+                    <span
+                      className="text-[7px] font-extrabold px-1 py-0.5 border tracking-wider uppercase leading-none"
+                      style={{ borderColor: 'rgba(20, 20, 20, 0.38)', color: '#141414' }}
+                    >
+                      {item.formatBadge || item.primaryBook?.format || 'LIB'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              {/* Front Cover Face (.cv) */}
+              {/* Front Cover Face (.cv) — inner wrapper prevents Chromium WebView preserve-3d texture culling */}
               <div
                 ref={el => {
                   coverFaceRefs.current[vIdx] = el;
                 }}
-                className="shelf-face shelf-cv absolute overflow-hidden border border-white/10"
+                className="shelf-face shelf-cv absolute border border-white/15"
                 style={{
                   backgroundColor: 'var(--sheet)',
                 }}
               >
-                {item.coverUrl ? (
-                  <img
-                    src={item.coverUrl}
-                    alt={item.title}
-                    className="w-full h-full object-cover"
-                    decoding="async"
-                  />
-                ) : (
-                  <div
-                    className="w-full h-full flex flex-col items-center justify-center p-3 text-center text-white"
-                    style={
-                      item.coverGradient
-                        ? {
-                            background: `linear-gradient(135deg, ${item.coverGradient.from}, ${item.coverGradient.to})`,
-                          }
-                        : { color: 'var(--ink)' }
-                    }
-                  >
-                    <BookOpen className="w-7 h-7 mb-2 opacity-75" />
-                    <span className="text-xs font-bold line-clamp-3 leading-tight">{item.title}</span>
-                  </div>
-                )}
-                {item.isLockedDownloading && (
-                  <div className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center text-white p-2 text-center pointer-events-none">
-                    <Lock className="w-6 h-6 mb-1" />
-                    <span className="text-[11px] font-black">{item.progress}%</span>
-                    <span className="text-[9px] font-semibold opacity-90">Descargando...</span>
-                  </div>
-                )}
+                <div
+                  className="w-full h-full overflow-hidden rounded-[2px] relative"
+                  style={{ transform: 'translateZ(0.2px)' }}
+                >
+                  {item.coverUrl && !failedCovers[item.coverUrl] ? (
+                    <img
+                      src={item.coverUrl}
+                      alt={item.title}
+                      className="w-full h-full object-cover block"
+                      loading="eager"
+                      onError={() => {
+                        if (item.coverUrl) {
+                          setFailedCovers(prev =>
+                            prev[item.coverUrl!] ? prev : { ...prev, [item.coverUrl!]: true }
+                          );
+                        }
+                      }}
+                    />
+                  ) : (
+                    <div
+                      className="w-full h-full flex flex-col items-center justify-center p-3 text-center text-white"
+                      style={
+                        item.coverGradient
+                          ? {
+                              background: `linear-gradient(135deg, ${item.coverGradient.from}, ${item.coverGradient.to})`,
+                            }
+                          : { backgroundColor: '#1f2937', color: '#f9fafb' }
+                      }
+                    >
+                      <BookOpen className="w-7 h-7 mb-2 opacity-80" />
+                      <span className="text-xs font-bold line-clamp-3 leading-tight">{item.title}</span>
+                    </div>
+                  )}
+                  {item.isLockedDownloading && (
+                    <div className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center text-white p-2 text-center pointer-events-none">
+                      <Lock className="w-6 h-6 mb-1" />
+                      <span className="text-[11px] font-black">{item.progress}%</span>
+                      <span className="text-[9px] font-semibold opacity-90">Descargando...</span>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           ))}

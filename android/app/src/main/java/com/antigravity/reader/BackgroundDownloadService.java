@@ -14,6 +14,7 @@ import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.webkit.CookieManager;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
@@ -351,12 +352,32 @@ public class BackgroundDownloadService extends Service {
     private HttpURLConnection openFollowingRedirects(String rawUrl, String referer, int timeoutMs) throws Exception {
         String current = rawUrl;
         for (int hop = 0; hop < 7; hop++) {
-            HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+            URL urlObj = new URL(current);
+            String host = urlObj.getHost() != null ? urlObj.getHost().toLowerCase() : "";
+            boolean isApiJsonHost = host.contains("mangadex.org")
+                || host.contains("mangadex.network")
+                || host.contains("gutendex.com")
+                || host.contains("archive.org");
+
+            HttpURLConnection conn = (HttpURLConnection) urlObj.openConnection();
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(timeoutMs);
             conn.setReadTimeout(timeoutMs);
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
-            conn.setRequestProperty("Accept", "*/*");
+
+            if (isApiJsonHost) {
+                conn.setRequestProperty("User-Agent", "READER-Android-App/1.9.1 (https://github.com/EduardoOG14/READER)");
+                conn.setRequestProperty("Accept", "application/json, */*");
+            } else {
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
+                conn.setRequestProperty("Accept", "*/*");
+                try {
+                    String cookies = CookieManager.getInstance().getCookie(current);
+                    if (cookies != null && !cookies.isEmpty()) {
+                        conn.setRequestProperty("Cookie", cookies);
+                    }
+                } catch (Exception ignored) {}
+            }
+
             if (referer != null && !referer.isEmpty()) {
                 conn.setRequestProperty("Referer", referer);
             }
@@ -365,7 +386,7 @@ public class BackgroundDownloadService extends Service {
                 String loc = conn.getHeaderField("Location");
                 conn.disconnect();
                 if (loc == null || loc.isEmpty()) throw new Exception("Redirección sin destino");
-                current = new URL(new URL(current), loc).toString();
+                current = new URL(urlObj, loc).toString();
                 continue;
             }
             return conn;
@@ -510,23 +531,28 @@ public class BackgroundDownloadService extends Service {
         List<String> urls = new ArrayList<>();
         if ("mangadex".equals(pid)) {
             String jsonStr = httpGetString("https://api.mangadex.org/at-home/server/" + chId, null);
-            JSONObject root = new JSONObject(jsonStr);
+            String trimmed = jsonStr != null ? jsonStr.trim() : "";
+            if (!trimmed.startsWith("{")) {
+                throw new Exception("MangaDex devolvió verificación HTML temporal. Reintenta en unos segundos.");
+            }
+            JSONObject root = new JSONObject(trimmed);
             String baseUrl = root.optString("baseUrl");
             JSONObject chObj = root.optJSONObject("chapter");
-            if (chObj != null) {
-                String hash = chObj.optString("hash");
-                JSONArray files = chObj.optJSONArray("data");
-                if (files == null || files.length() == 0) {
-                    files = chObj.optJSONArray("dataSaver");
-                    if (files != null) {
-                        for (int i = 0; i < files.length(); i++) {
-                            urls.add(baseUrl + "/data-saver/" + hash + "/" + files.getString(i));
-                        }
-                    }
-                } else {
+            if (baseUrl.isEmpty() || chObj == null) {
+                throw new Exception("MangaDex no devolvió páginas disponibles para el capítulo " + ch.optString("chapter"));
+            }
+            String hash = chObj.optString("hash");
+            JSONArray files = chObj.optJSONArray("data");
+            if (files == null || files.length() == 0) {
+                files = chObj.optJSONArray("dataSaver");
+                if (files != null) {
                     for (int i = 0; i < files.length(); i++) {
-                        urls.add(baseUrl + "/data/" + hash + "/" + files.getString(i));
+                        urls.add(baseUrl + "/data-saver/" + hash + "/" + files.getString(i));
                     }
+                }
+            } else {
+                for (int i = 0; i < files.length(); i++) {
+                    urls.add(baseUrl + "/data/" + hash + "/" + files.getString(i));
                 }
             }
         } else if ("olympus".equals(pid)) {

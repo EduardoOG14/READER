@@ -21,10 +21,10 @@
     { "title": "Estantería 3D curva opcional y sistema de 2 temas (Papel Editorial y Sakura Pastel)", "done": true }
   ],
   "latest_highlights": [
-    "Buscador de biblioteca movido justo encima de los filtros inferiores (en LibraryFilterBar) y botón Buscar eliminado de la barra fija inferior (4 pestañas: Biblioteca, Catálogo, Descargas, Menú).",
-    "Ambos temas oficiales convertidos exclusivamente a modo oscuro nocturno: Papel Editorial Nocturno (#121419 + marfil y cobalto #6B8EFE) y Sakura Pastel Nocturno (#130D14 + ciruela y rosa #FB7185).",
-    "Optimización de animaciones para teléfonos de gama baja: rAF bajo demanda (0% CPU en reposo), eliminación de layout thrashing en vitrina 3D y selector manual en Ajustes.",
-    "Fuente Internet Archive añadida al catálogo de libros en español, barra fija de 4 categorías y vitrina 3D sin límite de 36 obras."
+    "Corregido error <!doctype JSONObject en descargas nativas Android (MangaDex en BackgroundDownloadService ahora usa User-Agent API dedicado y cookies de WebView, validando JSON antes de parsear).",
+    "Corregido contraste nocturno de tarjetas de error y botón Descartar en Centro de Descargas y alertas globales.",
+    "Corregida desaparición intermitente de portadas en vista 3D y lomos actualizados a blanco editorial (#FAFAFA).",
+    "Buscador directo encima de filtros de biblioteca, barra inferior de 4 pestañas, modo nocturno exclusivo y optimizaciones para gama baja."
   ],
   "agents_involved": [
     "Antigravity"

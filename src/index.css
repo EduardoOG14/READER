@@ -414,11 +414,24 @@
     accent-color: #6B8EFE !important;
   }
 
-  /* Contraste legible nocturno para etiquetas de estado (verde, cielo, ámbar, cian) en ambos temas */
-  .text-emerald-700 { color: #6ee7b7 !important; }
+  /* Contraste legible nocturno para tarjetas y etiquetas de estado en ambos temas */
+  .bg-red-50, .bg-red-50\/60 { background-color: rgba(239, 68, 68, 0.12) !important; }
+  .bg-amber-50, .bg-amber-50\/50, .bg-amber-50\/70 { background-color: rgba(245, 158, 11, 0.12) !important; }
+  .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.12) !important; }
+  .bg-blue-50, .bg-blue-50\/70 { background-color: rgba(59, 130, 246, 0.12) !important; }
+  .bg-sky-50 { background-color: rgba(14, 165, 233, 0.12) !important; }
+  .bg-purple-50, .bg-purple-50\/40, .bg-purple-50\/70 { background-color: rgba(168, 85, 247, 0.12) !important; }
+  .border-red-300, .border-red-200 { border-color: rgba(239, 68, 68, 0.35) !important; }
+  .border-amber-300\/60 { border-color: rgba(245, 158, 11, 0.35) !important; }
+  .border-blue-200\/80 { border-color: rgba(59, 130, 246, 0.35) !important; }
+  .border-emerald-200 { border-color: rgba(16, 185, 129, 0.35) !important; }
+  .border-purple-200\/60 { border-color: rgba(168, 85, 247, 0.30) !important; }
+  .text-emerald-700, .text-emerald-800 { color: #6ee7b7 !important; }
   .text-sky-700 { color: #7dd3fc !important; }
-  .text-amber-700 { color: #fcd34d !important; }
+  .text-amber-700, .text-amber-800, .text-amber-900, .text-amber-950 { color: #fcd34d !important; }
   .text-cyan-700 { color: #67e8f9 !important; }
+  .text-red-600, .text-red-700, .text-red-800 { color: #fca5a5 !important; }
+  .text-purple-900 { color: #d8b4fe !important; }
 
   /* Reading Eye-Care Filters */
   .filter-sepia {

@@ -377,7 +377,7 @@ export const DownloadCenterModal: React.FC<DownloadCenterModalProps> = ({
               {/* SECTION 3: Error items */}
               {errorItems.length > 0 && (
                 <div className="space-y-2.5 pt-2">
-                  <span className="text-xs font-black uppercase tracking-wider text-red-600 dark:text-red-400 flex items-center gap-1.5">
+                  <span className="text-xs font-black uppercase tracking-wider text-red-400 flex items-center gap-1.5">
                     <AlertCircle className="w-3.5 h-3.5" />
                     Descargas con Error ({errorItems.length})
                   </span>
@@ -386,33 +386,33 @@ export const DownloadCenterModal: React.FC<DownloadCenterModalProps> = ({
                     {errorItems.map(q => (
                       <div
                         key={q.id}
-                        className="p-3 sm:p-3.5 rounded-2xl border transition-all flex flex-col gap-2.5 shadow-2xs bg-red-50/60 dark:bg-red-950/20 border-red-300 dark:border-red-900/40"
+                        className="p-3 sm:p-3.5 rounded-2xl border transition-all flex flex-col gap-2.5 shadow-2xs bg-red-500/12 border-red-500/35"
                       >
                         <div className="flex gap-3 items-start">
-                          <div className="w-14 aspect-[3/4.2] rounded-xl overflow-hidden shrink-0 shadow-xs border border-rose-200/60 dark:border-zinc-700/60 bg-slate-900/10">
+                          <div className="w-14 aspect-[3/4.2] rounded-xl overflow-hidden shrink-0 shadow-xs border border-white/15 bg-black/25">
                             <CatalogCoverImage item={q.item} />
                           </div>
 
                           <div className="flex-1 min-w-0">
-                            <h4 className="font-extrabold text-sm leading-snug line-clamp-1 text-[#4c0519] dark:text-[#f3f4f6]">
+                            <h4 className="font-extrabold text-sm leading-snug line-clamp-1 text-[var(--text-primary)]">
                               {q.item.title}
                             </h4>
-                            <p className="text-xs text-red-600 dark:text-red-400 font-medium mt-1">
+                            <p className="text-xs text-red-300 font-medium mt-1 break-words">
                               {q.error || 'No se pudo completar la descarga'}
                             </p>
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-end gap-2 pt-1 border-t border-red-200/60 dark:border-red-900/60">
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-red-500/20">
                           <button
                             onClick={() => downloadQueue.remove(q.id)}
-                            className="py-1 px-2.5 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+                            className="py-1.5 px-3 rounded-lg text-xs font-bold text-[var(--text-primary)] bg-white/10 hover:bg-white/15 border border-white/15 transition-colors cursor-pointer"
                           >
                             Descartar
                           </button>
                           <button
                             onClick={() => downloadQueue.retry(q.id)}
-                            className="py-1 px-3 rounded-lg text-xs font-bold bg-rose-500 text-white hover:bg-rose-600 transition-colors cursor-pointer flex items-center gap-1"
+                            className="py-1.5 px-3 rounded-lg text-xs font-bold bg-rose-500 text-white hover:bg-rose-600 transition-colors cursor-pointer flex items-center gap-1"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                             <span>Reintentar</span>
