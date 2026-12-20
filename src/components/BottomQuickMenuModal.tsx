@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   X,
-  LayoutGrid,
   List,
   Layers,
   Plus,
@@ -156,22 +155,23 @@ export const BottomQuickMenuModal: React.FC<BottomQuickMenuModalProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
-              onClick={() => setViewMode('grid')}
-              className={`flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer border ${
-                viewMode === 'grid'
+              onClick={() => setViewMode('shelf')}
+              className={`flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
+                viewMode === 'shelf'
                   ? 'bg-rose-500 text-white border-transparent shadow-md'
                   : 'bg-white text-slate-700 border-rose-200/60 hover:bg-rose-100/50'
               }`}
             >
-              <LayoutGrid className="w-4 h-4 stroke-[2.4]" />
-              <span>Portadas</span>
+              <Layers className="w-4 h-4 stroke-[2.4]" />
+              <span>Estantería 3D</span>
+              {viewMode === 'shelf' && <Check className="w-4 h-4 stroke-[3]" />}
             </button>
 
             <button
               onClick={() => setViewMode('list')}
-              className={`flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer border ${
+              className={`flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
                 viewMode === 'list'
                   ? 'bg-rose-500 text-white border-transparent shadow-md'
                   : 'bg-white text-slate-700 border-rose-200/60 hover:bg-rose-100/50'
@@ -179,18 +179,7 @@ export const BottomQuickMenuModal: React.FC<BottomQuickMenuModalProps> = ({
             >
               <List className="w-4 h-4 stroke-[2.4]" />
               <span>Lista</span>
-            </button>
-
-            <button
-              onClick={() => setViewMode('shelf')}
-              className={`flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer border ${
-                viewMode === 'shelf'
-                  ? 'bg-rose-500 text-white border-transparent shadow-md'
-                  : 'bg-white text-slate-700 border-rose-200/60 hover:bg-rose-100/50'
-              }`}
-            >
-              <Layers className="w-4 h-4 stroke-[2.4]" />
-              <span>Vitrina 3D</span>
+              {viewMode === 'list' && <Check className="w-4 h-4 stroke-[3]" />}
             </button>
           </div>
         </div>

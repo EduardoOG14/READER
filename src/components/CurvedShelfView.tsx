@@ -15,17 +15,24 @@ export interface ShelfItem {
   subtitle: string;
   yearOrMeta: string;
   coverUrl?: string;
+  coverGradient?: { from: string; to: string; accent: string };
+  formatBadge?: string;
   progress: number;
-  primaryBook: Book;
+  primaryBook?: Book;
   seriesName?: string;
   chapterCount?: number;
 }
 
 interface CurvedShelfViewProps {
   items: ShelfItem[];
-  onOpenBook: (book: Book) => void;
-  onOpenDetail: (book: Book, originRect?: CoverOriginRect) => void;
+  onOpenBook?: (book: Book) => void;
+  onOpenDetail?: (book: Book, originRect?: CoverOriginRect) => void;
   onOpenSeries?: (seriesName: string) => void;
+  onActiveItemChange?: (item: ShelfItem, index: number) => void;
+  onItemClick?: (item: ShelfItem, originRect?: CoverOriginRect) => void;
+  onPlayClick?: (item: ShelfItem) => void;
+  compact?: boolean;
+  hideCaption?: boolean;
 }
 
 const smoothstep = (x: number) => {
@@ -38,6 +45,11 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
   onOpenBook,
   onOpenDetail,
   onOpenSeries,
+  onActiveItemChange,
+  onItemClick,
+  onPlayClick,
+  compact = false,
+  hideCaption = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -101,6 +113,13 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     setActiveRealIdx(realStart);
   }, [count, virtualSlots.length]);
 
+  // Notify parent whenever centered item changes
+  useEffect(() => {
+    if (items[activeRealIdx] && onActiveItemChange) {
+      onActiveItemChange(items[activeRealIdx], activeRealIdx);
+    }
+  }, [activeRealIdx, items, onActiveItemChange]);
+
   // Swap caption text with mask slide when activeRealIdx changes
   useEffect(() => {
     const st = animState.current;
@@ -151,14 +170,20 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       W = rect.width || window.innerWidth;
       CH = rect.height || 520;
       const isPhone = W <= 767;
-      H = isPhone
-        ? Math.max(175, Math.min(W * 0.56, CH * 0.44))
-        : Math.max(210, Math.min(CH * 0.50, W * 0.26));
+      if (compact) {
+        H = isPhone
+          ? Math.max(150, Math.min(W * 0.44, CH * 0.62))
+          : Math.max(175, Math.min(CH * 0.64, W * 0.22));
+      } else {
+        H = isPhone
+          ? Math.max(175, Math.min(W * 0.56, CH * 0.44))
+          : Math.max(210, Math.min(CH * 0.50, W * 0.26));
+      }
       ws = (H * 142) / 840;
       d = (H * 474) / 900;
       gap = H * 0.035;
       U = isPhone ? H * 1.05 : H * 1.3;
-      cy = CH * 0.41;
+      cy = compact ? CH * 0.46 : CH * 0.41;
 
       const steps = Math.ceil((3 * U) / 2) + 2;
       XS = new Float32Array(steps);
@@ -338,7 +363,23 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [count, totalV]);
+  }, [count, totalV, compact]);
+
+  const triggerPrimaryDetail = (item: ShelfItem, rect?: CoverOriginRect) => {
+    if (onItemClick) {
+      onItemClick(item, rect);
+    } else if (item.primaryBook && onOpenDetail) {
+      onOpenDetail(item.primaryBook, rect);
+    }
+  };
+
+  const triggerPrimaryPlay = (item: ShelfItem) => {
+    if (onPlayClick) {
+      onPlayClick(item);
+    } else if (item.primaryBook && onOpenBook) {
+      onOpenBook(item.primaryBook);
+    }
+  };
 
   // Keyboard navigation
   useEffect(() => {
@@ -351,15 +392,15 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       } else if (e.key === 'Enter' && items[activeRealIdx]) {
         const activeV = virtualSlots.find(slot => slot.realIdx === activeRealIdx);
         const rect = activeV ? coverFaceRefs.current[activeV.vIdx]?.getBoundingClientRect() : undefined;
-        onOpenDetail(
-          items[activeRealIdx].primaryBook,
+        triggerPrimaryDetail(
+          items[activeRealIdx],
           rect ? { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left } : undefined
         );
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeRealIdx, items, virtualSlots, onOpenDetail]);
+  }, [activeRealIdx, items, virtualSlots]);
 
   if (count === 0) return null;
 
@@ -410,8 +451,8 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
 
     if (Math.abs(r) < 0.45 && realIdx === activeRealIdx) {
       const rect = coverFaceRefs.current[vIdx]?.getBoundingClientRect();
-      onOpenDetail(
-        items[realIdx].primaryBook,
+      triggerPrimaryDetail(
+        items[realIdx],
         rect ? { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left } : undefined
       );
     } else {
@@ -441,7 +482,11 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         animState.current.hoveredV = -1;
       }}
       onWheel={handleWheel}
-      className="relative w-full h-[calc(100vh-225px)] min-h-[430px] max-h-[680px] overflow-hidden select-none touch-pan-y"
+      className={`relative w-full overflow-hidden select-none touch-pan-y ${
+        compact
+          ? 'h-[265px] sm:h-[310px]'
+          : 'h-[calc(100vh-225px)] min-h-[430px] max-h-[680px]'
+      }`}
     >
       {/* Background Halftone Kanji Columns */}
       <div
@@ -462,9 +507,9 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         aria-hidden="true"
         className="absolute left-1/2 -translate-x-1/2 pointer-events-none z-[2]"
         style={{
-          top: '62%',
+          top: compact ? '72%' : '62%',
           width: 'min(94vw, 920px)',
-          height: '96px',
+          height: compact ? '68px' : '96px',
           background:
             'radial-gradient(50% 50% at 50% 40%, rgba(40, 32, 20, 0.28), rgba(40, 32, 20, 0.08) 55%, transparent 74%)',
         }}
@@ -474,7 +519,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       <section
         className="absolute inset-x-0 z-10 pointer-events-auto"
         style={{
-          top: '41%',
+          top: compact ? '46%' : '41%',
           height: '1px',
           perspective: '1400px',
           perspectiveOrigin: '50% 50%',
@@ -516,6 +561,13 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />
+                  ) : item.coverGradient ? (
+                    <div
+                      className="w-full h-full"
+                      style={{
+                        background: `linear-gradient(135deg, ${item.coverGradient.from}, ${item.coverGradient.to})`,
+                      }}
+                    />
                   ) : (
                     <div className="w-full h-full bg-rose-500/20" />
                   )}
@@ -540,7 +592,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
                     className="text-[7px] font-extrabold px-1 py-0.5 border tracking-wider uppercase leading-none"
                     style={{ borderColor: 'var(--rule)' }}
                   >
-                    {item.primaryBook.format}
+                    {item.formatBadge || item.primaryBook?.format || 'LIB'}
                   </span>
                 </div>
               </div>
@@ -563,9 +615,18 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center">
-                    <BookOpen className="w-8 h-8 mb-2 opacity-60" />
-                    <span className="text-xs font-bold line-clamp-3">{item.title}</span>
+                  <div
+                    className="w-full h-full flex flex-col items-center justify-center p-3 text-center text-white"
+                    style={
+                      item.coverGradient
+                        ? {
+                            background: `linear-gradient(135deg, ${item.coverGradient.from}, ${item.coverGradient.to})`,
+                          }
+                        : { color: 'var(--ink)' }
+                    }
+                  >
+                    <BookOpen className="w-7 h-7 mb-2 opacity-75" />
+                    <span className="text-xs font-bold line-clamp-3 leading-tight">{item.title}</span>
                   </div>
                 )}
               </div>
@@ -580,11 +641,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         type="button"
         onClick={e => {
           e.stopPropagation();
-          if (activeItem.seriesName && onOpenSeries && activeItem.chapterCount && activeItem.chapterCount > 1) {
-            onOpenBook(activeItem.primaryBook);
-          } else {
-            onOpenBook(activeItem.primaryBook);
-          }
+          triggerPrimaryPlay(activeItem);
         }}
         className="absolute z-20 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer shadow-md transition-colors"
         style={{
@@ -592,12 +649,45 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
           backgroundColor: 'rgba(236, 232, 224, 0.88)',
           color: 'var(--cobalt)',
         }}
-        title={`Leer ${activeItem.title}`}
+        title={`Abrir ${activeItem.title}`}
       >
         <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
       </button>
 
+      {/* Compact side navigation arrows when caption is handled externally (e.g. Catalog) */}
+      {hideCaption && count > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              animState.current.T -= 1;
+            }}
+            className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 border border-black/15 flex items-center justify-center cursor-pointer hover:scale-110 active:scale-95 transition-transform shadow-sm"
+            style={{ color: 'var(--cobalt)' }}
+            title="Obra anterior"
+          >
+            <svg width="20" height="10" viewBox="0 0 24 12" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <path d="M6 1L1 6l5 5M1 6h23" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              animState.current.T += 1;
+            }}
+            className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 border border-black/15 flex items-center justify-center cursor-pointer hover:scale-110 active:scale-95 transition-transform shadow-sm"
+            style={{ color: 'var(--cobalt)' }}
+            title="Siguiente obra"
+          >
+            <svg width="20" height="10" viewBox="0 0 24 12" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <path d="M18 1l5 5-5 5M23 6H0" />
+            </svg>
+          </button>
+        </>
+      )}
+
       {/* Caption & Navigation Arrows */}
+      {!hideCaption && (
       <div
         className="absolute inset-x-0 z-20 flex flex-col items-center text-center px-4 pointer-events-none"
         style={{ top: '69%' }}
@@ -627,8 +717,8 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
                   const rect = activeV
                     ? coverFaceRefs.current[activeV.vIdx]?.getBoundingClientRect()
                     : undefined;
-                  onOpenDetail(
-                    activeItem.primaryBook,
+                  triggerPrimaryDetail(
+                    activeItem,
                     rect
                       ? { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left }
                       : undefined
@@ -690,10 +780,11 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Bottom Timeline / Index Ruler Scrubber */}
       {count > 1 && (
-        <div className="absolute inset-x-4 sm:inset-x-9 bottom-3 h-10 z-20 flex flex-col justify-center">
+        <div className={`absolute inset-x-4 sm:inset-x-9 z-20 flex flex-col justify-center ${hideCaption ? 'bottom-1 h-7' : 'bottom-3 h-10'}`}>
           <div className="relative w-full h-6 flex items-center">
             <div
               className="w-full h-[1px] opacity-75"
@@ -701,23 +792,24 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
             />
             {items.map((it, idx) => {
               const leftPct = (idx / Math.max(1, count - 1)) * 100;
-              const isMajor = idx === 0 || idx === count - 1 || idx % 3 === 0;
+              const majorStep = Math.max(1, Math.ceil(count / 10));
+              const isMajor = idx === 0 || idx === count - 1 || idx % majorStep === 0;
               return (
                 <button
                   key={it.id}
                   type="button"
                   onClick={() => jumpToIndex(idx)}
-                  className="absolute -translate-x-1/2 flex flex-col items-center cursor-pointer py-2 px-1.5 group"
+                  className="absolute -translate-x-1/2 flex flex-col items-center cursor-pointer py-2 px-1 group"
                   style={{ left: `${leftPct}%` }}
                   title={it.title}
                 >
                   <span
                     className={`w-[1px] transition-opacity ${
-                      isMajor ? 'h-3 opacity-75' : 'h-1.5 opacity-40 group-hover:opacity-80'
+                      isMajor ? 'h-3 opacity-75' : 'h-1.5 opacity-35 group-hover:opacity-80'
                     }`}
                     style={{ backgroundColor: 'var(--cobalt)' }}
                   />
-                  {isMajor && (
+                  {!hideCaption && isMajor && (
                     <span
                       className="text-[9px] font-semibold mt-0.5 opacity-80 hidden sm:block"
                       style={{ color: 'var(--cobalt)' }}

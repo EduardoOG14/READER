@@ -4,7 +4,6 @@ import { Header } from './components/Header';
 import { CategoryBar } from './components/CategoryBar';
 import { LibraryFilterBar } from './components/LibraryFilterBar';
 import { SpotlightHero } from './components/SpotlightHero';
-import { BookCard } from './components/BookCard';
 import { BookListItem } from './components/BookListItem';
 import { EmptyState } from './components/EmptyState';
 import { ImportModal } from './components/ImportModal';
@@ -24,7 +23,7 @@ import { PullToRefresh } from './components/PullToRefresh';
 import { CaptchaChallengeModal } from './components/CaptchaChallengeModal';
 import { CurvedShelfView, type CoverOriginRect, type ShelfItem } from './components/CurvedShelfView';
 import type { Book } from './types';
-import { Loader2, CheckCircle2, Layers, ArrowLeft, Download, Play, X, MoreVertical, BookOpen, LayoutGrid, List } from 'lucide-react';
+import { Loader2, CheckCircle2, Layers, ArrowLeft, Download, Play, X, MoreVertical, BookOpen, List } from 'lucide-react';
 import { useBackHandler, subscribeExitToast } from './services/backButton';
 import { downloadQueue, type QueueState, type QueueItem } from './services/downloadQueue';
 import { getAllBooks } from './services/storage';
@@ -349,34 +348,27 @@ const LibraryView: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                {/* 1-Tap View Switcher: Grid | List | 3D Shelf */}
+                {/* 1-Tap View Switcher: 3D Shelf (Principal) | Lista (Secundaria) */}
                 <div className="inline-flex items-center p-0.5 rounded-xl bg-rose-100/70 border border-rose-200/70">
                   <button
-                    onClick={() => setViewMode('grid')}
-                    className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-                      viewMode === 'grid' ? 'bg-white text-rose-600 shadow-2xs' : 'text-[#881337]/70'
+                    onClick={() => setViewMode('shelf')}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black tracking-wider uppercase transition-all cursor-pointer flex items-center gap-1 ${
+                      viewMode === 'shelf' ? 'bg-rose-500 text-white shadow-2xs' : 'text-[#881337]/80'
                     }`}
-                    title="Vista Cuadrícula"
+                    title="Vista Estantería Curva 3D (Principal)"
                   >
-                    <LayoutGrid className="w-3.5 h-3.5" />
+                    <Layers className="w-3 h-3" />
+                    <span>3D</span>
                   </button>
                   <button
                     onClick={() => setViewMode('list')}
-                    className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-                      viewMode === 'list' ? 'bg-white text-rose-600 shadow-2xs' : 'text-[#881337]/70'
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black tracking-wider uppercase transition-all cursor-pointer flex items-center gap-1 ${
+                      viewMode === 'list' ? 'bg-white text-rose-600 shadow-2xs' : 'text-[#881337]/80'
                     }`}
-                    title="Vista Lista"
+                    title="Vista Lista (Secundaria)"
                   >
-                    <List className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => setViewMode('shelf')}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-black tracking-wider uppercase transition-all cursor-pointer flex items-center gap-1 ${
-                      viewMode === 'shelf' ? 'bg-rose-500 text-white shadow-2xs' : 'text-[#881337]/80'
-                    }`}
-                    title="Vista Estantería Curva 3D"
-                  >
-                    <span>3D</span>
+                    <List className="w-3 h-3" />
+                    <span>Lista</span>
                   </button>
                 </div>
 
@@ -422,13 +414,13 @@ const LibraryView: React.FC = () => {
                 onOpenSeries={sName => setSelectedSeriesName(sName)}
               />
             ) : groupBySeries && !selectedSeriesName && hasAnySeries ? (
-              <div className="space-y-6">
+              <div className="space-y-6 max-w-4xl mx-auto">
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-rose-900/70 dark:text-zinc-400 mb-3 flex items-center gap-1.5">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-rose-900/70 mb-2.5 flex items-center gap-1.5">
                     <Layers className="w-4 h-4 text-rose-500" />
                     <span>Carpetas por Obra ({Object.keys(seriesGroups.map).length})</span>
                   </h4>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-4">
+                  <div className="flex flex-col gap-2.5">
                     {(Object.entries(seriesGroups.map) as [string, Book[]][]).map(([sName, sBooks]) => {
                       const avgProgress = Math.round(
                         sBooks.reduce((acc: number, b: Book) => acc + (b.progress || 0), 0) / Math.max(1, sBooks.length)
@@ -443,70 +435,73 @@ const LibraryView: React.FC = () => {
                         <div
                           key={sName}
                           onClick={() => setSelectedSeriesName(sName)}
-                          className="group relative cursor-pointer p-2.5 rounded-2xl bg-white/90 dark:bg-zinc-900/90 border border-rose-200/80 dark:border-zinc-800 hover:border-rose-400 dark:hover:border-rose-500/60 transition-all hover:-translate-y-1 flex flex-col justify-between gap-2 shadow-sm"
+                          className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/90 border border-rose-200/80 hover:border-rose-400 transition-all cursor-pointer group shadow-2xs hover:shadow-md active:scale-[0.99]"
                         >
-                          <div className="relative aspect-[3/4.2] rounded-xl overflow-hidden bg-rose-100/60 dark:bg-zinc-800 flex items-center justify-center">
+                          <div className="relative w-13 h-17 sm:w-14 sm:h-18 rounded-xl overflow-hidden bg-rose-100/60 shrink-0 border border-rose-200/60 flex items-center justify-center">
                             {cover ? (
-                              <img src={cover} alt={sName} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                              <img src={cover} alt={sName} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200" />
                             ) : (
-                              <Layers className="w-10 h-10 text-rose-400" />
-                            )}
-                            <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-xs text-white font-bold text-[10px] uppercase shadow-xs">
-                              {sBooks.some(b => b.chapterNumber !== undefined)
-                                ? `${sBooks.length} cap.`
-                                : `${sBooks.length} tomos`}
-                            </div>
-
-                            {/* 1-Tap Resume Button on Folder */}
-                            {resumeTarget && (
-                              <button
-                                onClick={e => {
-                                  e.stopPropagation();
-                                  openReader(resumeTarget);
-                                }}
-                                className="absolute bottom-2 right-2 flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500 hover:bg-rose-600 text-white font-bold text-[10px] shadow-md active:scale-95 transition-transform cursor-pointer"
-                                title={`Reanudar ${resumeTarget.title}`}
-                              >
-                                <Play className="w-2.5 h-2.5 fill-white" />
-                                <span>
-                                  {resumeTarget.chapterNumber !== undefined
-                                    ? `Cap. ${resumeTarget.chapterNumber}`
-                                    : 'Leer'}
-                                </span>
-                              </button>
+                              <Layers className="w-6 h-6 text-rose-400" />
                             )}
                           </div>
-                          <div className="px-0.5">
-                            <h4 className="font-extrabold text-xs sm:text-sm line-clamp-1 text-[#4c0519] dark:text-[#f3f4f6]">
-                              {sName}
-                            </h4>
-                            <div className="flex items-center gap-2 mt-1">
-                              <div className="flex-1 h-1 bg-rose-100 dark:bg-zinc-800 rounded-full overflow-hidden">
+
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md uppercase tracking-wider bg-rose-100 text-rose-700">
+                                {sBooks.some(b => b.chapterNumber !== undefined)
+                                  ? `${sBooks.length} cap.`
+                                  : `${sBooks.length} tomos`}
+                              </span>
+                              <h4 className="text-xs sm:text-sm font-bold text-[#4c0519] truncate">
+                                {sName}
+                              </h4>
+                            </div>
+
+                            <div className="flex items-center gap-2 mt-2">
+                              <div className="flex-1 h-1.5 bg-rose-100 rounded-full overflow-hidden max-w-48">
                                 <div
-                                  className="h-full bg-rose-500 rounded-full"
+                                  className="h-full bg-rose-500 rounded-full transition-all"
                                   style={{ width: `${avgProgress}%` }}
                                 />
                               </div>
-                              <span className="text-[10px] text-slate-600 dark:text-zinc-400 font-bold shrink-0">
-                                {avgProgress}%
+                              <span className="text-[10px] sm:text-[11px] font-semibold text-[#881337]/80">
+                                {avgProgress}% completado
                               </span>
                             </div>
                           </div>
+
+                          {resumeTarget && (
+                            <button
+                              onClick={e => {
+                                e.stopPropagation();
+                                openReader(resumeTarget);
+                              }}
+                              className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-[11px] shadow-xs active:scale-95 transition-transform cursor-pointer shrink-0"
+                              title={`Reanudar ${resumeTarget.title}`}
+                            >
+                              <Play className="w-3 h-3 fill-white" />
+                              <span>
+                                {resumeTarget.chapterNumber !== undefined
+                                  ? `Cap. ${resumeTarget.chapterNumber}`
+                                  : 'Leer'}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Standalone Works */}
+                {/* Standalone Works in List View */}
                 {seriesGroups.standalone.length > 0 && (
                   <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-rose-900/60 dark:text-zinc-400 mb-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-rose-900/60 mb-2.5">
                       Obras Individuales ({seriesGroups.standalone.length})
                     </h4>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 sm:gap-5">
+                    <div className="flex flex-col gap-2.5">
                       {seriesGroups.standalone.map((book: Book) => (
-                        <BookCard
+                        <BookListItem
                           key={book.id}
                           book={book}
                           onRead={b => openReader(b)}
@@ -658,30 +653,17 @@ const LibraryView: React.FC = () => {
                 );
               })()
             ) : (
-              /* Regular or Selected Series Book Catalog: Grid or List */
-              viewMode === 'grid' ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 sm:gap-5">
-                  {displayBooks.map((book: Book) => (
-                    <BookCard
-                      key={book.id}
-                      book={book}
-                      onRead={b => openReader(b)}
-                      onOpenDetails={(b, rect) => setSelectedBookForDetails({ book: b, originRect: rect })}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2.5 max-w-4xl mx-auto">
-                  {displayBooks.map((book: Book) => (
-                    <BookListItem
-                      key={book.id}
-                      book={book}
-                      onRead={b => openReader(b)}
-                      onOpenDetails={(b, rect) => setSelectedBookForDetails({ book: b, originRect: rect })}
-                    />
-                  ))}
-                </div>
-              )
+              /* Secondary List View */
+              <div className="flex flex-col gap-2.5 max-w-4xl mx-auto">
+                {displayBooks.map((book: Book) => (
+                  <BookListItem
+                    key={book.id}
+                    book={book}
+                    onRead={b => openReader(b)}
+                    onOpenDetails={(b, rect) => setSelectedBookForDetails({ book: b, originRect: rect })}
+                  />
+                ))}
+              </div>
             )}
 
             {/* Permanent Bottom Signature: "By EduardoOG" (Only visible outside reader) */}

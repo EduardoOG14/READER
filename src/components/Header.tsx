@@ -3,7 +3,6 @@ import {
   Search,
   Sparkles,
   FileText,
-  LayoutGrid,
   List,
   Layers,
   Plus,
@@ -197,21 +196,21 @@ export const Header: React.FC<HeaderProps> = ({
                   <div className="text-[10px] font-bold text-rose-900/80 dark:text-zinc-300 uppercase tracking-widest mb-1.5 px-1">
                     Diseño de vista
                   </div>
-                  <div className="grid grid-cols-3 gap-1 bg-rose-50 dark:bg-zinc-800 p-1 rounded-2xl">
+                  <div className="grid grid-cols-2 gap-1.5 bg-rose-50 p-1 rounded-2xl">
                     <button
-                      onClick={() => setViewMode('grid')}
-                      className={`flex items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                        viewMode === 'grid'
+                      onClick={() => setViewMode('shelf')}
+                      className={`flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        viewMode === 'shelf'
                           ? 'bg-white text-rose-600 shadow-xs'
                           : 'text-slate-700'
                       }`}
                     >
-                      <LayoutGrid className="w-3.5 h-3.5" />
-                      <span>Portadas</span>
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Estantería 3D</span>
                     </button>
                     <button
                       onClick={() => setViewMode('list')}
-                      className={`flex items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                      className={`flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                         viewMode === 'list'
                           ? 'bg-white text-rose-600 shadow-xs'
                           : 'text-slate-700'
@@ -219,17 +218,6 @@ export const Header: React.FC<HeaderProps> = ({
                     >
                       <List className="w-3.5 h-3.5" />
                       <span>Lista</span>
-                    </button>
-                    <button
-                      onClick={() => setViewMode('shelf')}
-                      className={`flex items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                        viewMode === 'shelf'
-                          ? 'bg-white text-rose-600 shadow-xs'
-                          : 'text-slate-700'
-                      }`}
-                    >
-                      <Layers className="w-3.5 h-3.5" />
-                      <span>3D</span>
                     </button>
                   </div>
                 </div>

@@ -21,8 +21,9 @@
     { "title": "Estantería 3D curva opcional y sistema de 2 temas (Papel Editorial y Sakura Pastel)", "done": true }
   ],
   "latest_highlights": [
+    "Catálogo Online convertido en menú a pantalla completa con Estantería Curva 3D principal, panel inferior de sinopsis/descargas y vista de lista secundaria.",
+    "Estantería Curva 3D establecida como vista principal y Lista simple como vista secundaria en la biblioteca.",
     "Sistema estricto de 2 temas visuales: Papel Editorial (papel cálido #ECE8E0, tinta, azul cobalto #1F3FB0 y grano SVG) y Sakura Pastel.",
-    "Vista opcional Estantería Curva 3D interactiva con lomos dinámicos, kanjis en semitono y selector inferior.",
     "Transición de portada a hoja de detalle con clip-path y máscara SVG ink-bleed."
   ],
   "agents_involved": [

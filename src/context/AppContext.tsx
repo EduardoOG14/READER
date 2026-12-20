@@ -25,7 +25,7 @@ import {
 } from '../services/coverFetcher';
 
 export type SortOption = 'recent' | 'title' | 'progress' | 'dateAdded';
-export type ViewMode = 'grid' | 'list' | 'shelf';
+export type ViewMode = 'shelf' | 'list';
 
 interface AppContextType {
   books: Book[];
@@ -93,9 +93,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [viewMode, setViewModeState] = useState<ViewMode>(() => {
     try {
       const saved = localStorage.getItem('reader_view_mode');
-      if (saved === 'grid' || saved === 'list' || saved === 'shelf') return saved;
+      if (saved === 'list' || saved === 'shelf') return saved;
     } catch {}
-    return 'grid';
+    return 'shelf';
   });
   const setViewMode = (mode: ViewMode) => {
     setViewModeState(mode);

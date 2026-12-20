@@ -1,22 +1,24 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   X,
   Search,
-  BookOpen,
   CheckCircle2,
   Play,
   Filter,
   Loader2,
   Download,
   Globe,
+  ArrowLeft,
+  Layers,
+  List,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useBackHandler } from '../services/backButton';
-import { useSwipeDownToClose } from '../hooks/useSwipeDownToClose';
 import { SPANISH_CATALOG, type CatalogItem } from '../services/catalogData';
 import { gutenbergService } from '../services/gutenbergService';
 import { mergeAndDeduplicateCatalog, isBookOwned } from '../services/catalogDeduplication';
 import { downloadQueue, type QueueState } from '../services/downloadQueue';
+import { fetchOfficialCoverUrl, isMockCover } from '../services/coverFetcher';
 import {
   ALL_PROVIDERS,
   getProvider,
@@ -27,6 +29,7 @@ import type { ProviderId } from '../services/providers/types';
 import { CatalogCoverImage } from './CatalogCoverImage';
 import { EpisodeSelectorModal } from './EpisodeSelectorModal';
 import { DownloadCenterModal } from './DownloadCenterModal';
+import { CurvedShelfView, type ShelfItem } from './CurvedShelfView';
 import type { Book } from '../types';
 
 interface ExploreModalProps {
@@ -36,11 +39,27 @@ interface ExploreModalProps {
 
 type CategoryFilter = 'todos' | 'libros' | 'manga' | 'manhwa' | 'romance';
 type SourceFilter = 'all' | 'curated' | ProviderId;
+type CatalogViewMode = '3d' | 'list';
 
 export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) => {
   const { books, openReader, refreshLibrary, settings } = useApp();
 
   const PAGE_SIZE = 36;
+  const [catalogViewMode, setCatalogViewMode] = useState<CatalogViewMode>(() => {
+    try {
+      const saved = localStorage.getItem('reader_catalog_view_mode');
+      if (saved === '3d' || saved === 'list') return saved;
+    } catch {}
+    return '3d';
+  });
+
+  const changeCatalogViewMode = (mode: CatalogViewMode) => {
+    setCatalogViewMode(mode);
+    try {
+      localStorage.setItem('reader_catalog_view_mode', mode);
+    } catch {}
+  };
+
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>('todos');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [filterQuery, setFilterQuery] = useState('');
@@ -52,6 +71,8 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
   const [gutenbergBooks, setGutenbergBooks] = useState<CatalogItem[]>([]);
   const [providerCatalog, setProviderCatalog] = useState<CatalogItem[]>([]);
   const [isOnlineSearching, setIsOnlineSearching] = useState(false);
+  const [activeShelfIndex, setActiveShelfIndex] = useState(0);
+  const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
 
   useEffect(() => {
     downloadQueue.setRefreshHandler(refreshLibrary);
@@ -94,6 +115,7 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
   const handleSourceFilterChange = async (nextSource: SourceFilter) => {
     setSourceFilter(nextSource);
     setDisplayLimit(PAGE_SIZE);
+    setActiveShelfIndex(0);
     if (nextSource !== 'all' && nextSource !== 'curated') {
       setIsOnlineSearching(true);
       try {
@@ -127,33 +149,38 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
 
         if (activeCategory === 'todos' || activeCategory === 'libros') {
           tasks.push(
-            gutenbergService.searchSpanishBooks(filterQuery).then(results => {
-              if (results && results.length > 0) {
-                setGutenbergBooks(prev => {
-                  const map = new Map<string, CatalogItem>();
-                  prev.forEach(b => map.set(b.id, b));
-                  results.forEach(b => map.set(b.id, b));
-                  return Array.from(map.values());
-                });
-              }
-            }).catch(() => {})
+            gutenbergService
+              .searchSpanishBooks(filterQuery)
+              .then(results => {
+                if (results && results.length > 0) {
+                  setGutenbergBooks(prev => {
+                    const map = new Map<string, CatalogItem>();
+                    prev.forEach(b => map.set(b.id, b));
+                    results.forEach(b => map.set(b.id, b));
+                    return Array.from(map.values());
+                  });
+                }
+              })
+              .catch(() => {})
           );
         }
 
         if (activeCategory !== 'libros' && sourceFilter !== 'curated') {
           const pFilter = sourceFilter === 'all' ? 'all' : sourceFilter;
           tasks.push(
-            searchAllProviders(filterQuery, { lang, providerFilter: pFilter, promptOnChallenge: false }).then(results => {
-              if (results && results.length > 0) {
-                const mapped = results.map(providerResultToCatalogItem);
-                setProviderCatalog(prev => {
-                  const map = new Map<string, CatalogItem>();
-                  prev.forEach(i => map.set(i.id, i));
-                  mapped.forEach(i => map.set(i.id, i));
-                  return Array.from(map.values());
-                });
-              }
-            }).catch(() => {})
+            searchAllProviders(filterQuery, { lang, providerFilter: pFilter, promptOnChallenge: false })
+              .then(results => {
+                if (results && results.length > 0) {
+                  const mapped = results.map(providerResultToCatalogItem);
+                  setProviderCatalog(prev => {
+                    const map = new Map<string, CatalogItem>();
+                    prev.forEach(i => map.set(i.id, i));
+                    mapped.forEach(i => map.set(i.id, i));
+                    return Array.from(map.values());
+                  });
+                }
+              })
+              .catch(() => {})
           );
         }
 
@@ -166,8 +193,6 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     return () => clearTimeout(timer);
   }, [filterQuery, isOpen, activeCategory, sourceFilter, settings.preferredLanguage]);
 
-  const { dragHandleProps, modalStyle } = useSwipeDownToClose({ onClose });
-
   // Android Back Button handler (Priority 110)
   useBackHandler(() => {
     if (isOpen) {
@@ -177,7 +202,6 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     return false;
   }, 110, isOpen);
 
-  // Show temporary toast feedback
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
@@ -197,12 +221,13 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     return [...baseMerged, ...extras];
   }, [gutenbergBooks, providerCatalog, sourceFilter]);
 
-  // Check if a catalog item is already saved in the user's personal library
-  const getOwnedBook = (item: CatalogItem): Book | undefined => {
-    return isBookOwned(item, books);
-  };
+  const getOwnedBook = useCallback(
+    (item: CatalogItem): Book | undefined => {
+      return isBookOwned(item, books);
+    },
+    [books]
+  );
 
-  // Category counts
   const categoryCounts = useMemo(() => {
     return {
       todos: fullCatalog.length,
@@ -213,7 +238,6 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     };
   }, [fullCatalog]);
 
-  // Filter catalog items by category and local search query
   const filteredCatalog = useMemo(() => {
     return fullCatalog.filter(item => {
       if (activeCategory !== 'todos' && item.category !== activeCategory) {
@@ -230,128 +254,240 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     });
   }, [fullCatalog, activeCategory, filterQuery]);
 
-  // Sliced items for progressive 60fps rendering
   const visibleItems = useMemo(() => {
     return filteredCatalog.slice(0, displayLimit);
   }, [filteredCatalog, displayLimit]);
 
+  // Items for 3D Curved Shelf (sliced to 36 to keep arc crisp and responsive)
+  const shelfCatalogSlice = useMemo(() => {
+    return filteredCatalog.slice(0, 36);
+  }, [filteredCatalog]);
+
+  const getItemCover = useCallback(
+    (item: CatalogItem): string | undefined => {
+      const owned = getOwnedBook(item);
+      if (owned?.coverUrl && !isMockCover(owned.coverUrl)) return owned.coverUrl;
+      if (resolvedCovers[item.id]) return resolvedCovers[item.id];
+      if (item.coverUrl && !isMockCover(item.coverUrl)) return item.coverUrl;
+      try {
+        const cached = localStorage.getItem(`cat_cov_${item.id}`);
+        if (cached && !isMockCover(cached)) return cached;
+      } catch {}
+      return undefined;
+    },
+    [getOwnedBook, resolvedCovers]
+  );
+
+  // Lazily fetch covers for the active item and its immediate neighbors on the 3D shelf
+  useEffect(() => {
+    if (!isOpen || catalogViewMode !== '3d' || shelfCatalogSlice.length === 0) return;
+
+    const indicesToCheck = [
+      activeShelfIndex,
+      (activeShelfIndex + 1) % shelfCatalogSlice.length,
+      (activeShelfIndex - 1 + shelfCatalogSlice.length) % shelfCatalogSlice.length,
+      (activeShelfIndex + 2) % shelfCatalogSlice.length,
+      (activeShelfIndex - 2 + shelfCatalogSlice.length) % shelfCatalogSlice.length,
+    ];
+
+    let cancelled = false;
+    for (const idx of indicesToCheck) {
+      const item = shelfCatalogSlice[idx];
+      if (!item || getItemCover(item)) continue;
+      fetchOfficialCoverUrl(item.title, item.author, item.category)
+        .then(url => {
+          if (!cancelled && url && !isMockCover(url)) {
+            try {
+              localStorage.setItem(`cat_cov_${item.id}`, url);
+            } catch {}
+            setResolvedCovers(prev => (prev[item.id] ? prev : { ...prev, [item.id]: url }));
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, catalogViewMode, activeShelfIndex, shelfCatalogSlice, getItemCover]);
+
+  const shelfItems = useMemo<ShelfItem[]>(() => {
+    return shelfCatalogSlice.map(item => ({
+      id: item.id,
+      title: item.title,
+      subtitle: `${item.author} • ${item.badgeText}`,
+      yearOrMeta: `${item.year ? `${item.year} — ` : ''}${item.genre} (${item.totalPages} págs)`,
+      coverUrl: getItemCover(item),
+      coverGradient: item.coverGradient,
+      formatBadge: item.format.toUpperCase(),
+      progress: 0,
+    }));
+  }, [shelfCatalogSlice, getItemCover]);
+
+  const activeCatalogItem =
+    shelfCatalogSlice[Math.min(activeShelfIndex, Math.max(0, shelfCatalogSlice.length - 1))] ||
+    shelfCatalogSlice[0];
+
   const handleCategoryChange = (category: CategoryFilter) => {
     setActiveCategory(category);
     setDisplayLimit(PAGE_SIZE);
+    setActiveShelfIndex(0);
   };
 
   const handleQueryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFilterQuery(e.target.value);
     setDisplayLimit(PAGE_SIZE);
+    setActiveShelfIndex(0);
   };
 
-  // Handle direct download for books
   const handleDownloadBook = (item: CatalogItem) => {
     downloadQueue.enqueue(item);
     showToast(`«${item.title}» añadido al Centro de Descargas.`);
   };
 
-  // Handle "Leer ahora" for already owned book
   const handleReadOwnedBook = (ownedBook: Book) => {
     onClose();
     openReader(ownedBook);
   };
 
+  const handleShelfPrimaryAction = useCallback(
+    (shelfItem: ShelfItem) => {
+      const catItem = shelfCatalogSlice.find(i => i.id === shelfItem.id);
+      if (!catItem) return;
+      const owned = getOwnedBook(catItem);
+      if (owned) {
+        handleReadOwnedBook(owned);
+      } else if (catItem.category === 'libros') {
+        handleDownloadBook(catItem);
+      } else {
+        setSelectedMangaForEpisodes(catItem);
+      }
+    },
+    [shelfCatalogSlice, getOwnedBook]
+  );
+
   if (!isOpen) return null;
 
+  const activeOwnedBook = activeCatalogItem ? getOwnedBook(activeCatalogItem) : undefined;
+  const activeIsDownloading =
+    activeCatalogItem && queueState.activeItem?.item.id === activeCatalogItem.id;
+  const activeIsPending =
+    activeCatalogItem && queueState.pendingItems.some(q => q.item.id === activeCatalogItem.id);
+  const activeIsQueued = Boolean(activeIsDownloading || activeIsPending);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
-        onClick={onClose}
-      />
-
-      {/* Main Catalog Dialog */}
-      <div
-        style={modalStyle}
-        className="relative w-full max-w-4xl bg-white dark:bg-[#18191c] border-t sm:border border-rose-200 dark:border-zinc-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl p-4 sm:p-6 z-10 animate-in slide-in-from-bottom sm:zoom-in-95 duration-200 text-[#4c0519] dark:text-[#f3f4f6] flex flex-col max-h-[92vh] pb-[max(env(safe-area-inset-bottom,16px),16px)]"
-      >
-        {/* Native Pull / Drag Indicator on mobile (Swipe down to dismiss) */}
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#fff0f5] text-[#4c0519] overflow-hidden">
+      {/* Editorial SVG Paper Grain Overlay when Papel Editorial theme is active */}
+      {settings.theme === 'editorial' && (
         <div
-          className="w-full flex items-center justify-center pt-1 pb-2.5 -mt-1 cursor-grab active:cursor-grabbing touch-none select-none shrink-0"
-          {...dragHandleProps}
-        >
-          <div className="w-12 h-1.5 bg-rose-300/80 dark:bg-zinc-600 hover:bg-rose-400 dark:hover:bg-zinc-500 rounded-full transition-colors" />
+          aria-hidden="true"
+          className="fixed inset-0 z-40 pointer-events-none opacity-55"
+          style={{
+            mixBlendMode: 'multiply',
+            backgroundImage: `url("data:image/svg+xml;utf8,${encodeURIComponent(
+              `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="matrix" values="0 0 0 0 0.45 0 0 0 0 0.42 0 0 0 0 0.38 0 0 0 0.20 0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>`
+            )}")`,
+            backgroundRepeat: 'repeat',
+          }}
+        />
+      )}
+
+      {/* Floating Toast notification */}
+      {toastMessage && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] bg-slate-900/95 text-white border border-rose-400/50 rounded-2xl px-4 py-2.5 text-xs font-semibold shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-150 flex items-center gap-2 pointer-events-none">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toastMessage}</span>
         </div>
-        
-        {/* Floating Toast notification */}
-        {toastMessage && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 dark:bg-zinc-900/95 text-white border border-rose-400/50 dark:border-emerald-500/50 rounded-2xl px-4 py-2.5 text-xs font-semibold shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-150 flex items-center gap-2 pointer-events-none">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>{toastMessage}</span>
-          </div>
-        )}
+      )}
 
-        {/* Dialog Header */}
-        <div
-          {...dragHandleProps}
-          className="flex items-center justify-between pb-3.5 border-b border-rose-100 dark:border-zinc-800 shrink-0 cursor-grab active:cursor-grabbing"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-rose-500 via-pink-500 to-rose-400 dark:from-zinc-700 dark:to-zinc-600 text-white flex items-center justify-center shadow-md">
-              <BookOpen className="w-5 h-5 stroke-[2.4]" />
-            </div>
-            <div>
+      {/* Full-Screen Top Header */}
+      <header className="shrink-0 bg-[#fff0f5]/95 backdrop-blur-xl border-b border-rose-200/80 px-3 sm:px-6 py-2.5 safe-top z-20">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              onClick={onClose}
+              className="p-2 -ml-1 rounded-xl bg-white/80 hover:bg-rose-100 text-[#4c0519] border border-rose-200/70 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 text-xs font-bold"
+              title="Volver a mi biblioteca"
+            >
+              <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+              <span className="hidden sm:inline">Biblioteca</span>
+            </button>
+
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="text-base sm:text-lg font-black text-[#4c0519] dark:text-[#f3f4f6]">
-                  Catálogo de Libros Gratis
-                </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500 text-white shadow-2xs">
-                  100% Español
+                <h2 className="text-base sm:text-lg font-black text-[#4c0519] truncate">
+                  Catálogo Online
+                </h2>
+                <span className="px-2 py-0.5 rounded-full text-[9.5px] font-black uppercase tracking-wider bg-emerald-500 text-white shrink-0">
+                  Español
                 </span>
               </div>
-              <p className="text-xs text-slate-600 dark:text-zinc-300 font-medium">
-                {SPANISH_CATALOG.length} obras 100% en español listas para descargar
+              <p className="text-[11px] text-[#881337]/75 font-medium truncate">
+                {filteredCatalog.length} obras disponibles
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            {/* 1-Tap View Mode Toggle: 3D (Primary) | Lista (Secondary) */}
+            <div className="inline-flex items-center p-0.5 rounded-xl bg-rose-100/80 border border-rose-200/70">
+              <button
+                onClick={() => changeCatalogViewMode('3d')}
+                className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${
+                  catalogViewMode === '3d'
+                    ? 'bg-rose-500 text-white shadow-2xs'
+                    : 'text-[#881337]/80'
+                }`}
+                title="Vista 3D (Principal)"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>3D</span>
+              </button>
+              <button
+                onClick={() => changeCatalogViewMode('list')}
+                className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${
+                  catalogViewMode === 'list'
+                    ? 'bg-white text-rose-600 shadow-2xs'
+                    : 'text-[#881337]/80'
+                }`}
+                title="Vista Tarjetas / Lista (Secundaria)"
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Lista</span>
+              </button>
+            </div>
+
             <button
               onClick={() => setIsDownloadCenterOpen(true)}
-              className="relative py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-rose-700 dark:text-zinc-200 border border-rose-200/80 dark:border-zinc-700 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+              className="relative py-2 px-2.5 sm:px-3 rounded-xl bg-white/90 hover:bg-rose-100 text-rose-700 border border-rose-200/80 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
               title="Abrir Centro de Descargas"
             >
-              <Download className="w-4 h-4 text-rose-600 dark:text-rose-400 stroke-[2.3]" />
-              <span className="hidden sm:inline">Descargas</span>
-              {(queueState.totalCount > 0 || queueState.activeItem) && (
+              <Download className="w-4 h-4 text-rose-600 stroke-[2.3]" />
+              <span className="hidden md:inline">Descargas</span>
+              {(queueState.pendingItems.length > 0 || queueState.activeItem) && (
                 <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shrink-0">
                   {queueState.pendingItems.length + (queueState.activeItem ? 1 : 0)}
                 </span>
               )}
             </button>
-            <button
-              onClick={onClose}
-              className="w-9 h-9 rounded-full bg-rose-50 dark:bg-zinc-800 flex items-center justify-center text-rose-500 dark:text-zinc-400 hover:bg-rose-100 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
-              title="Cerrar catálogo"
-            >
-              <X className="w-5 h-5 stroke-[2.5]" />
-            </button>
           </div>
         </div>
 
-        {/* Filters and Instant Local Search Bar */}
-        <div className="pt-3 pb-2 space-y-2.5 shrink-0">
-          {/* Instant Search Bar */}
+        {/* Search, Categories & Source Filter Strip */}
+        <div className="max-w-6xl mx-auto pt-2.5 space-y-2">
           <div className="relative">
-            <Search className="w-4 h-4 text-rose-400 dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-rose-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={filterQuery}
               onChange={handleQueryChange}
-              placeholder="Buscar por nombre de libro, manga o autor..."
-              className="w-full pl-10 pr-4 py-2.5 text-xs bg-rose-50/60 dark:bg-zinc-900/80 border border-rose-200/80 dark:border-zinc-700 rounded-2xl outline-none text-[#4c0519] dark:text-[#f3f4f6] placeholder-rose-400/70 dark:placeholder-zinc-500 font-bold focus:ring-2 focus:ring-rose-400/30 dark:focus:ring-zinc-600 transition-all"
+              placeholder="Buscar libro, manga, manhwa o autor..."
+              className="w-full pl-10 pr-9 py-2 text-xs bg-white/90 border border-rose-200/80 rounded-2xl outline-none text-[#4c0519] placeholder-rose-400/70 font-bold focus:ring-2 focus:ring-rose-400/30 transition-all"
             />
             {isOnlineSearching && (
-              <div className={`absolute ${filterQuery ? 'right-9' : 'right-3'} top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] text-rose-500 dark:text-zinc-400 font-semibold pointer-events-none`}>
+              <div className={`absolute ${filterQuery ? 'right-9' : 'right-3'} top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] text-rose-500 font-semibold pointer-events-none`}>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span className="hidden sm:inline">Buscando en fuentes...</span>
+                <span className="hidden sm:inline">Buscando...</span>
               </div>
             )}
             {filterQuery && (
@@ -359,72 +495,40 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                 onClick={() => {
                   setFilterQuery('');
                   setDisplayLimit(PAGE_SIZE);
+                  setActiveShelfIndex(0);
                 }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-rose-400 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-zinc-200"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-rose-400 hover:text-rose-600 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5 stroke-[2.5]" />
               </button>
             )}
           </div>
 
-          {/* Category Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-            <button
-              onClick={() => handleCategoryChange('todos')}
-              className={`px-3 py-1.5 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
-                activeCategory === 'todos'
-                  ? 'bg-rose-500 text-white dark:bg-zinc-100 dark:text-zinc-950 shadow-xs'
-                  : 'bg-rose-50 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200 hover:bg-rose-100 dark:hover:bg-zinc-700 font-bold'
-              }`}
-            >
-              🌟 Todos ({categoryCounts.todos})
-            </button>
-            <button
-              onClick={() => handleCategoryChange('libros')}
-              className={`px-3 py-1.5 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
-                activeCategory === 'libros'
-                  ? 'bg-rose-500 text-white dark:bg-zinc-100 dark:text-zinc-950 shadow-xs'
-                  : 'bg-rose-50 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200 hover:bg-rose-100 dark:hover:bg-zinc-700 font-bold'
-              }`}
-            >
-              📚 Libros ({categoryCounts.libros})
-            </button>
-            <button
-              onClick={() => handleCategoryChange('manga')}
-              className={`px-3 py-1.5 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
-                activeCategory === 'manga'
-                  ? 'bg-rose-500 text-white dark:bg-zinc-100 dark:text-zinc-950 shadow-xs'
-                  : 'bg-rose-50 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200 hover:bg-rose-100 dark:hover:bg-zinc-700 font-bold'
-              }`}
-            >
-              ⛩️ Mangas ({categoryCounts.manga})
-            </button>
-            <button
-              onClick={() => handleCategoryChange('manhwa')}
-              className={`px-3 py-1.5 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
-                activeCategory === 'manhwa'
-                  ? 'bg-rose-500 text-white dark:bg-zinc-100 dark:text-zinc-950 shadow-xs'
-                  : 'bg-rose-50 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200 hover:bg-rose-100 dark:hover:bg-zinc-700 font-bold'
-              }`}
-            >
-              🇰🇷 Manhwas ({categoryCounts.manhwa})
-            </button>
-            <button
-              onClick={() => handleCategoryChange('romance')}
-              className={`px-3 py-1.5 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
-                activeCategory === 'romance'
-                  ? 'bg-rose-500 text-white dark:bg-zinc-100 dark:text-zinc-950 shadow-xs'
-                  : 'bg-rose-50 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200 hover:bg-rose-100 dark:hover:bg-zinc-700 font-bold'
-              }`}
-            >
-              💖 Romance ({categoryCounts.romance})
-            </button>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
+            {[
+              { id: 'todos', label: `🌟 Todos (${categoryCounts.todos})` },
+              { id: 'libros', label: `📚 Libros (${categoryCounts.libros})` },
+              { id: 'manga', label: `⛩️ Mangas (${categoryCounts.manga})` },
+              { id: 'manhwa', label: `🇰🇷 Manhwas (${categoryCounts.manhwa})` },
+              { id: 'romance', label: `💖 Romance (${categoryCounts.romance})` },
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => handleCategoryChange(tab.id as CategoryFilter)}
+                className={`px-3 py-1 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
+                  activeCategory === tab.id
+                    ? 'bg-rose-500 text-white shadow-xs'
+                    : 'bg-white/80 text-[#881337] border border-rose-200/70 hover:bg-rose-100 font-bold'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
-          {/* Source / Provider Filter Strip */}
           {activeCategory !== 'libros' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar text-[11px]">
-              <span className="flex items-center gap-1 text-slate-500 dark:text-zinc-400 font-bold shrink-0 pr-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px]">
+              <span className="flex items-center gap-1 text-[#881337]/75 font-bold shrink-0 pr-1">
                 <Globe className="w-3 h-3" /> Fuentes:
               </span>
               {[
@@ -435,10 +539,10 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                 <button
                   key={src.id}
                   onClick={() => handleSourceFilterChange(src.id as SourceFilter)}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition-all shrink-0 cursor-pointer border ${
+                  className={`px-2.5 py-0.5 rounded-lg font-bold transition-all shrink-0 cursor-pointer border ${
                     sourceFilter === src.id
-                      ? 'bg-slate-900 text-white border-transparent dark:bg-rose-500 dark:text-white shadow-2xs'
-                      : 'bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 border-rose-200/70 dark:border-zinc-700 hover:bg-rose-50 dark:hover:bg-zinc-800'
+                      ? 'bg-rose-500 text-white border-transparent shadow-2xs'
+                      : 'bg-white/80 text-[#4c0519] border-rose-200/70 hover:bg-rose-50'
                   }`}
                 >
                   {src.label}
@@ -447,18 +551,153 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
             </div>
           )}
         </div>
+      </header>
 
-        {/* Scrollable Catalog Grid */}
-        <div className="py-2 overflow-y-auto flex-1 space-y-3.5 pr-1">
-          {filteredCatalog.length === 0 ? (
-            <div className="py-14 text-center space-y-2">
-              <Filter className="w-8 h-8 text-rose-300 dark:text-zinc-400 mx-auto" />
-              <p className="text-sm font-semibold text-[#881337] dark:text-zinc-300">
-                No se encontraron obras que coincidan con tu búsqueda.
-              </p>
+      {/* Main Full-Screen Content */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {filteredCatalog.length === 0 ? (
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-2">
+            <Filter className="w-9 h-9 text-rose-400 mx-auto" />
+            <p className="text-sm font-bold text-[#881337]">
+              No se encontraron obras que coincidan con tu búsqueda.
+            </p>
+          </div>
+        ) : catalogViewMode === '3d' ? (
+          /* PRIMARY VIEW: 3D Curved Shelf + Bottom Details, Synopsis & Actions Panel */
+          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
+            <div className="shrink-0">
+              <CurvedShelfView
+                items={shelfItems}
+                compact
+                hideCaption
+                onActiveItemChange={(_item, idx) => setActiveShelfIndex(idx)}
+                onItemClick={handleShelfPrimaryAction}
+                onPlayClick={handleShelfPrimaryAction}
+              />
             </div>
-          ) : (
-            <>
+
+            {/* Bottom Selected Work Details, Synopsis & Action Buttons */}
+            {activeCatalogItem && (
+              <div className="flex-1 w-full max-w-4xl mx-auto px-3 sm:px-6 pb-[max(env(safe-area-inset-bottom,16px),16px)] pt-2 flex flex-col justify-between gap-3">
+                <div className="p-4 sm:p-5 rounded-3xl bg-white/95 border border-rose-200/80 shadow-sm space-y-3">
+                  {/* Meta Pills Row */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-rose-500 text-white">
+                        {activeCatalogItem.format.toUpperCase()}
+                      </span>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white"
+                        style={{ backgroundColor: activeCatalogItem.coverGradient.accent }}
+                      >
+                        {activeCatalogItem.badgeText}
+                      </span>
+                      {activeCatalogItem.year && (
+                        <span className="text-[11px] font-mono text-[#881337]/75 font-semibold">
+                          {activeCatalogItem.year}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 text-[11px] font-semibold text-[#881337]/80">
+                      <span>{activeCatalogItem.genre}</span>
+                      <span>•</span>
+                      <span>{activeCatalogItem.totalPages} págs</span>
+                    </div>
+                  </div>
+
+                  {/* Title & Author */}
+                  <div>
+                    <h3 className="text-lg sm:text-2xl font-black text-rose-600 leading-tight line-clamp-2">
+                      {activeCatalogItem.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm font-semibold text-[#881337]/80 mt-0.5">
+                      {activeCatalogItem.author}
+                    </p>
+                  </div>
+
+                  {/* Synopsis */}
+                  <p className="font-editorial-serif text-xs sm:text-sm text-[#4c0519]/90 leading-relaxed line-clamp-4 sm:line-clamp-5">
+                    {activeCatalogItem.description}
+                  </p>
+
+                  {/* Action Buttons */}
+                  <div className="pt-2 border-t border-rose-100 flex flex-wrap items-center gap-2.5">
+                    {activeOwnedBook ? (
+                      <>
+                        <div className="flex items-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-500/15 text-emerald-700 font-bold text-xs border border-emerald-500/30">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                          <span>En tu biblioteca</span>
+                        </div>
+
+                        <button
+                          onClick={() => handleReadOwnedBook(activeOwnedBook)}
+                          className="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer active:scale-98 transition-all"
+                        >
+                          <Play className="w-4 h-4 fill-white" />
+                          <span>Leer ahora</span>
+                        </button>
+
+                        {activeCatalogItem.category !== 'libros' && (
+                          <button
+                            onClick={() => setSelectedMangaForEpisodes(activeCatalogItem)}
+                            className="py-2.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer active:scale-98 transition-all"
+                          >
+                            <Download className="w-4 h-4" />
+                            <span>Más episodios</span>
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          if (activeCatalogItem.category === 'libros') {
+                            handleDownloadBook(activeCatalogItem);
+                          } else {
+                            setSelectedMangaForEpisodes(activeCatalogItem);
+                          }
+                        }}
+                        disabled={activeIsQueued}
+                        className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white font-black text-xs sm:text-sm shadow-md active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                      >
+                        {activeIsDownloading ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Descargando ({queueState.activeItem?.progressPercent}%)...</span>
+                          </>
+                        ) : activeIsPending ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin opacity-75" />
+                            <span>En cola de descargas...</span>
+                          </>
+                        ) : activeCatalogItem.category === 'libros' ? (
+                          <>
+                            <Download className="w-4 h-4 stroke-[2.4]" />
+                            <span>Descargar libro gratis</span>
+                          </>
+                        ) : (
+                          <>
+                            <Download className="w-4 h-4 stroke-[2.4]" />
+                            <span>Elegir episodios y descargar</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {filteredCatalog.length > 36 && (
+                  <p className="text-center text-[11px] font-medium text-[#881337]/70">
+                    Mostrando los primeros 36 en vitrina 3D de {filteredCatalog.length} resultados • Usa el buscador o cambia a Lista para ver todos.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          /* SECONDARY VIEW: Full-Screen Scrollable Catalog Cards */
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 pb-[max(env(safe-area-inset-bottom,20px),20px)]">
+            <div className="max-w-6xl mx-auto space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
                 {visibleItems.map(item => {
                   const ownedBook = getOwnedBook(item);
@@ -469,20 +708,16 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                   return (
                     <div
                       key={item.id}
-                      className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-zinc-900/80 border border-rose-200/80 dark:border-zinc-800 hover:border-rose-300 dark:hover:border-zinc-700 transition-all flex flex-col justify-between gap-2.5 shadow-xs"
+                      className="p-3 sm:p-3.5 rounded-2xl bg-white border border-rose-200/80 hover:border-rose-300 transition-all flex flex-col justify-between gap-2.5 shadow-xs"
                     >
-                      {/* Top Section: Lateral Official Cover + Metadata */}
                       <div className="flex gap-3 items-start">
-                        {/* Real Official Cover (Left) */}
-                        <div className="relative w-20 sm:w-24 aspect-[3/4.2] rounded-xl overflow-hidden shrink-0 shadow-md border border-rose-200/60 dark:border-zinc-700/60 bg-slate-900/10">
+                        <div className="relative w-20 sm:w-24 aspect-[3/4.2] rounded-xl overflow-hidden shrink-0 shadow-md border border-rose-200/60 bg-slate-900/10">
                           <CatalogCoverImage item={item} ownedCoverUrl={ownedBook?.coverUrl} />
-                          {/* Format badge overlay */}
                           <span className="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-black/60 text-white backdrop-blur-xs">
                             {item.format.toUpperCase()}
                           </span>
                         </div>
 
-                        {/* Right Column: Badges, Title, Author, Genre */}
                         <div className="flex-1 min-w-0 flex flex-col justify-between self-stretch">
                           <div>
                             <div className="flex items-center gap-1.5 mb-1 flex-wrap">
@@ -493,25 +728,25 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                                 {item.badgeText}
                               </span>
                               {item.year && (
-                                <span className="text-[10px] font-mono text-slate-500 dark:text-zinc-400">
+                                <span className="text-[10px] font-mono text-slate-500">
                                   {item.year}
                                 </span>
                               )}
                             </div>
 
                             <h4
-                              className="font-extrabold text-sm sm:text-base leading-snug line-clamp-2 text-[#4c0519] dark:text-[#f3f4f6]"
+                              className="font-extrabold text-sm sm:text-base leading-snug line-clamp-2 text-[#4c0519]"
                               title={item.title}
                             >
                               {item.title}
                             </h4>
-                            <p className="text-xs text-slate-700 dark:text-zinc-300 font-medium truncate mt-0.5">
+                            <p className="text-xs text-slate-700 font-medium truncate mt-0.5">
                               {item.author}
                             </p>
                           </div>
 
-                          <div className="pt-1 flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-400 font-mono">
-                            <span className="font-sans font-semibold text-rose-700 dark:text-rose-400 truncate max-w-[130px]">
+                          <div className="pt-1 flex items-center justify-between text-[11px] text-slate-600 font-mono">
+                            <span className="font-sans font-semibold text-rose-700 truncate max-w-[130px]">
                               {item.genre}
                             </span>
                             <span className="shrink-0">{item.totalPages} págs</span>
@@ -519,16 +754,14 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                         </div>
                       </div>
 
-                      {/* Synopsis */}
-                      <p className="text-xs text-slate-700 dark:text-zinc-300 line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-slate-700 line-clamp-2 leading-relaxed">
                         {item.description}
                       </p>
 
-                      {/* Action buttons */}
-                      <div className="pt-2 border-t border-rose-100 dark:border-zinc-800">
+                      <div className="pt-2 border-t border-rose-100">
                         {ownedBook ? (
                           <div className="flex items-center gap-2">
-                            <div className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] border border-emerald-500/30">
+                            <div className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-emerald-500/15 text-emerald-700 font-bold text-[11px] border border-emerald-500/30">
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                               <span className="truncate">En biblioteca</span>
                             </div>
@@ -536,10 +769,10 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                             {item.category !== 'libros' && (
                               <button
                                 onClick={() => setSelectedMangaForEpisodes(item)}
-                                className="py-2 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-rose-700 dark:text-zinc-200 font-bold text-xs flex items-center gap-1 border border-rose-200/80 dark:border-zinc-700 transition-colors cursor-pointer shrink-0"
+                                className="py-2 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs flex items-center gap-1 border border-rose-200/80 transition-colors cursor-pointer shrink-0"
                                 title="Descargar más episodios"
                               >
-                                <Download className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                                <Download className="w-3.5 h-3.5 text-rose-600" />
                                 <span>Episodios</span>
                               </button>
                             )}
@@ -563,16 +796,16 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                               }
                             }}
                             disabled={isQueued}
-                            className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 dark:from-zinc-200 dark:to-zinc-300 dark:hover:from-white dark:hover:to-zinc-200 text-white dark:text-zinc-950 font-bold text-xs shadow-xs active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                            className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white font-bold text-xs shadow-xs active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                           >
                             {isItemActive ? (
                               <>
-                                <Loader2 className="w-4 h-4 animate-spin text-white dark:text-zinc-900" />
+                                <Loader2 className="w-4 h-4 animate-spin" />
                                 <span>Descargando ({queueState.activeItem?.progressPercent}%)...</span>
                               </>
                             ) : isItemPending ? (
                               <>
-                                <Loader2 className="w-4 h-4 animate-spin opacity-60 text-white dark:text-zinc-900" />
+                                <Loader2 className="w-4 h-4 animate-spin opacity-60" />
                                 <span>En cola de descargas...</span>
                               </>
                             ) : item.category === 'libros' ? (
@@ -594,81 +827,30 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                 })}
               </div>
 
-              {/* Progressive loading controls */}
               {visibleItems.length < filteredCatalog.length && (
-                <div className="pt-4 pb-2 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+                <div className="pt-2 pb-4 flex flex-col sm:flex-row items-center justify-center gap-2.5">
                   <button
-                    onClick={() => setDisplayLimit(prev => Math.min(prev + PAGE_SIZE, filteredCatalog.length))}
-                    className="w-full sm:w-auto px-6 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+                    onClick={() =>
+                      setDisplayLimit(prev => Math.min(prev + PAGE_SIZE, filteredCatalog.length))
+                    }
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
                   >
-                    <span>Cargar más obras (+{Math.min(PAGE_SIZE, filteredCatalog.length - visibleItems.length)})</span>
+                    <span>
+                      Cargar más obras (+
+                      {Math.min(PAGE_SIZE, filteredCatalog.length - visibleItems.length)})
+                    </span>
                   </button>
                   <button
                     onClick={() => setDisplayLimit(filteredCatalog.length)}
-                    className="text-xs font-semibold text-rose-600 dark:text-zinc-400 hover:underline px-3 py-1.5 cursor-pointer"
+                    className="text-xs font-semibold text-rose-600 hover:underline px-3 py-1.5 cursor-pointer"
                   >
                     Mostrar todas ({filteredCatalog.length})
                   </button>
                 </div>
               )}
-            </>
-          )}
-        </div>
-
-        {/* Floating Download Queue Progress Bar */}
-        {queueState.totalCount > 0 && (
-          <div
-            onClick={() => setIsDownloadCenterOpen(true)}
-            className="mx-1 mb-2 p-3 rounded-2xl bg-slate-900/95 dark:bg-zinc-800 text-white border border-rose-400/40 shadow-xl flex items-center justify-between gap-3 text-xs shrink-0 animate-in fade-in slide-in-from-bottom-2 cursor-pointer hover:border-rose-400 transition-all"
-            title="Abrir Centro de Descargas"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Loader2 className={`w-4 h-4 text-rose-400 shrink-0 ${queueState.isProcessing ? 'animate-spin' : ''}`} />
-              <div className="min-w-0">
-                <p className="font-bold truncate">
-                  {queueState.isProcessing
-                    ? (queueState.activeItem?.progressMessage || `Descargando: ${queueState.activeItem?.item.title || 'obra'}...`)
-                    : 'Descargas finalizadas con éxito (Toca para abrir)'}
-                </p>
-                <p className="text-[10px] text-slate-300">
-                  {queueState.completedCount} de {queueState.totalCount} obras descargadas en la biblioteca
-                </p>
-              </div>
-            </div>
-            <div className="w-24 sm:w-36 h-2 bg-slate-800 dark:bg-zinc-700 rounded-full overflow-hidden shrink-0">
-              <div
-                className="h-full bg-gradient-to-r from-rose-500 to-pink-500 transition-all duration-300"
-                style={{
-                  width: `${Math.round((queueState.completedCount / Math.max(1, queueState.totalCount)) * 100)}%`,
-                }}
-              />
             </div>
           </div>
         )}
-
-        {/* Footer */}
-        <div className="pt-3 border-t border-rose-100 dark:border-zinc-800 flex items-center justify-between text-xs text-[#881337]/90 dark:text-zinc-300 shrink-0 font-medium gap-2">
-          <button
-            onClick={() => setIsDownloadCenterOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-zinc-800 text-rose-700 dark:text-zinc-200 font-bold transition-all cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-            <span className="hidden sm:inline">Centro de Descargas</span>
-            <span className="sm:hidden">Descargas</span>
-            {(queueState.totalCount > 0 || queueState.activeItem) && (
-              <span className="w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
-                {queueState.pendingItems.length + (queueState.activeItem ? 1 : 0)}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 dark:bg-zinc-200 dark:hover:bg-white text-white dark:text-zinc-950 font-bold transition-colors cursor-pointer shadow-xs active:scale-95"
-          >
-            Cerrar
-          </button>
-        </div>
       </div>
 
       {/* Sub-modals */}
@@ -676,7 +858,9 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
         item={selectedMangaForEpisodes}
         isOpen={!!selectedMangaForEpisodes}
         onClose={() => setSelectedMangaForEpisodes(null)}
-        onEnqueued={(title, count) => showToast(`«${title}» (${count} eps) añadido al Centro de Descargas.`)}
+        onEnqueued={(title, count) =>
+          showToast(`«${title}» (${count} eps) añadido al Centro de Descargas.`)
+        }
       />
 
       <DownloadCenterModal
