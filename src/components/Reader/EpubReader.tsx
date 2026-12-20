@@ -17,7 +17,7 @@ function getTypographyCss(settings: any) {
   let bgColor = '#f7f4ed';
   let textColor = '#1e293b';
 
-  const preset = settings.readingThemePreset || (settings.theme === 'dark' ? 'emerald' : 'day');
+  const preset = settings.readingThemePreset || (settings.theme === 'editorial' ? 'day' : 'sakura');
   if (preset === 'emerald') {
     bgColor = '#18191c';
     textColor = '#e4e4e7';
@@ -417,7 +417,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
   // Outer container color based on preset
   let containerBg = '#f7f4ed';
-  const preset = settings.readingThemePreset || (settings.theme === 'dark' ? 'emerald' : 'day');
+  const preset = settings.readingThemePreset || (settings.theme === 'editorial' ? 'day' : 'sakura');
   if (preset === 'emerald') containerBg = '#18191c';
   if (preset === 'oled') containerBg = '#000000';
   if (preset === 'sepia') containerBg = '#ece4d0';

@@ -25,7 +25,7 @@ import {
 } from '../services/coverFetcher';
 
 export type SortOption = 'recent' | 'title' | 'progress' | 'dateAdded';
-export type ViewMode = 'grid' | 'list';
+export type ViewMode = 'grid' | 'list' | 'shelf';
 
 interface AppContextType {
   books: Book[];
@@ -90,7 +90,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [filterRating, setFilterRating] = useState<number | null>(null);
   const [filterStatus, setFilterStatus] = useState<'all' | 'reading' | 'completed' | 'unread'>('all');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [viewMode, setViewModeState] = useState<ViewMode>(() => {
+    try {
+      const saved = localStorage.getItem('reader_view_mode');
+      if (saved === 'grid' || saved === 'list' || saved === 'shelf') return saved;
+    } catch {}
+    return 'grid';
+  });
+  const setViewMode = (mode: ViewMode) => {
+    setViewModeState(mode);
+    try {
+      localStorage.setItem('reader_view_mode', mode);
+    } catch {}
+  };
   const [settings, setSettingsState] = useState<ReadingSettings>(DEFAULT_SETTINGS);
   const [activeBook, setActiveBook] = useState<Book | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -212,21 +224,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     init();
   }, []);
 
-  // Theme helper
+  // Theme helper: strictly two official themes -> Papel Editorial ('editorial') & Sakura Pastel ('light')
   const applyTheme = (theme: ReadingSettings['theme']) => {
     const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else if (theme === 'light') {
-      root.classList.remove('dark');
+    root.classList.remove('dark');
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+
+    if (theme === 'light') {
+      root.classList.remove('editorial');
+      metaTheme?.setAttribute('content', '#fff0f5');
     } else {
-      // system
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      if (prefersDark) {
-        root.classList.add('dark');
-      } else {
-        root.classList.remove('dark');
-      }
+      root.classList.add('editorial');
+      metaTheme?.setAttribute('content', '#ECE8E0');
     }
   };
 

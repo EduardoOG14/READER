@@ -3,9 +3,9 @@ import {
   X,
   LayoutGrid,
   List,
+  Layers,
   Plus,
-  Moon,
-  Sun,
+  FileText,
   FolderTree,
   Check,
   ArrowUpDown,
@@ -63,7 +63,7 @@ export const BottomQuickMenuModal: React.FC<BottomQuickMenuModalProps> = ({
   if (!isOpen) return null;
 
   const toggleTheme = () => {
-    updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' });
+    updateSettings({ theme: settings.theme === 'editorial' ? 'light' : 'editorial' });
   };
 
   const sortChoices: { id: SortOption; label: string; icon: string }[] = [
@@ -156,31 +156,41 @@ export const BottomQuickMenuModal: React.FC<BottomQuickMenuModalProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <button
               onClick={() => setViewMode('grid')}
-              className={`flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
+              className={`flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer border ${
                 viewMode === 'grid'
-                  ? 'bg-rose-500 text-white border-rose-600 dark:bg-zinc-100 dark:text-zinc-950 dark:border-white shadow-md'
-                  : 'bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-rose-200/60 dark:border-zinc-700 hover:bg-rose-100/50 dark:hover:bg-zinc-700'
+                  ? 'bg-rose-500 text-white border-transparent shadow-md'
+                  : 'bg-white text-slate-700 border-rose-200/60 hover:bg-rose-100/50'
               }`}
             >
               <LayoutGrid className="w-4 h-4 stroke-[2.4]" />
-              <span>Portadas Grandes</span>
-              {viewMode === 'grid' && <Check className="w-4 h-4 stroke-[3]" />}
+              <span>Portadas</span>
             </button>
 
             <button
               onClick={() => setViewMode('list')}
-              className={`flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
+              className={`flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer border ${
                 viewMode === 'list'
-                  ? 'bg-rose-500 text-white border-rose-600 dark:bg-zinc-100 dark:text-zinc-950 dark:border-white shadow-md'
-                  : 'bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-rose-200/60 dark:border-zinc-700 hover:bg-rose-100/50 dark:hover:bg-zinc-700'
+                  ? 'bg-rose-500 text-white border-transparent shadow-md'
+                  : 'bg-white text-slate-700 border-rose-200/60 hover:bg-rose-100/50'
               }`}
             >
               <List className="w-4 h-4 stroke-[2.4]" />
-              <span>Lista Simple</span>
-              {viewMode === 'list' && <Check className="w-4 h-4 stroke-[3]" />}
+              <span>Lista</span>
+            </button>
+
+            <button
+              onClick={() => setViewMode('shelf')}
+              className={`flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer border ${
+                viewMode === 'shelf'
+                  ? 'bg-rose-500 text-white border-transparent shadow-md'
+                  : 'bg-white text-slate-700 border-rose-200/60 hover:bg-rose-100/50'
+              }`}
+            >
+              <Layers className="w-4 h-4 stroke-[2.4]" />
+              <span>Vitrina 3D</span>
             </button>
           </div>
         </div>
@@ -216,31 +226,33 @@ export const BottomQuickMenuModal: React.FC<BottomQuickMenuModalProps> = ({
           </div>
         </div>
 
-        {/* 4. MODO OSCURO / MODO CLARO */}
+        {/* 4. PAPEL EDITORIAL / SAKURA PASTEL */}
         <button
           onClick={toggleTheme}
-          className="w-full p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border border-rose-200/80 dark:border-zinc-800 flex items-center justify-between active:scale-98 transition-all cursor-pointer shadow-xs hover:bg-rose-50 dark:hover:bg-zinc-800/80"
+          className="w-full p-3.5 rounded-2xl bg-white border border-rose-200/80 flex items-center justify-between active:scale-98 transition-all cursor-pointer shadow-xs hover:bg-rose-50"
         >
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-zinc-800 flex items-center justify-center shrink-0">
-              {settings.theme === 'dark' ? (
-                <Sun className="w-5 h-5 text-amber-500 stroke-[2.4]" />
+            <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
+              {settings.theme === 'editorial' ? (
+                <Sparkles className="w-5 h-5 text-[#1F3FB0] stroke-[2.4]" />
               ) : (
-                <Moon className="w-5 h-5 text-indigo-600 stroke-[2.4]" />
+                <FileText className="w-5 h-5 text-rose-500 stroke-[2.4]" />
               )}
             </div>
             <div className="text-left">
-              <span className="block text-xs font-black text-[#4c0519] dark:text-zinc-100">
-                {settings.theme === 'dark'
-                  ? 'Cambiar a Modo Claro (Fondo blanco)'
-                  : 'Cambiar a Modo Oscuro (Para la noche)'}
+              <span className="block text-xs font-black text-[#4c0519]">
+                {settings.theme === 'editorial'
+                  ? 'Cambiar a Sakura Pastel'
+                  : 'Cambiar a Papel Editorial'}
               </span>
-              <span className="text-[11px] text-slate-500 dark:text-zinc-300 font-medium">
-                {settings.theme === 'dark' ? 'Actualmente en tema oscuro' : 'Actualmente en tema claro'}
+              <span className="text-[11px] text-slate-500 font-medium">
+                {settings.theme === 'editorial'
+                  ? 'Actualmente en Papel Editorial (tinta y cobalto)'
+                  : 'Actualmente en Sakura Pastel'}
               </span>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-xl bg-rose-50 dark:bg-zinc-800 text-xs font-bold text-rose-600 dark:text-zinc-200">
+          <span className="px-2.5 py-1 rounded-xl bg-rose-50 text-xs font-bold text-rose-600">
             Cambiar
           </span>
         </button>

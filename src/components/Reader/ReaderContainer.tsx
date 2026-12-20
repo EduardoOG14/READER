@@ -493,7 +493,7 @@ export const ReaderContainer: React.FC = () => {
   }
 
   // MoonReader Outer Theme Background
-  const themePreset = settings.readingThemePreset || (settings.theme === 'dark' ? 'emerald' : 'day');
+  const themePreset = settings.readingThemePreset || (settings.theme === 'editorial' ? 'day' : 'sakura');
   let containerBg = 'bg-slate-950 text-slate-100';
   if (themePreset === 'emerald') {
     containerBg = 'bg-[#18191c] text-zinc-100';

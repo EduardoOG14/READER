@@ -776,7 +776,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
   }, [startPage, endPage, pdfDoc, totalPages]);
 
   // Theme preset container colors
-  const preset = settings.readingThemePreset || (settings.theme === 'dark' ? 'emerald' : 'day');
+  const preset = settings.readingThemePreset || (settings.theme === 'editorial' ? 'day' : 'sakura');
   let containerBg = '#f7f4ed';
   if (preset === 'emerald') containerBg = '#18191c';
   else if (preset === 'oled') containerBg = '#000000';

@@ -1,0 +1,31 @@
+{
+  "name": "READER - Lector de Libros y Mangas",
+  "description": "Aplicación móvil Android y web para leer libros (EPUB, PDF, TXT/MD) y cómics/mangas (CBZ, CBR, ZIP) sin conexión, con descarga multi-fuente en español, estantería 3D y cuidado ocular.",
+  "status": "produccion",
+  "progress": 100,
+  "stack": [
+    "React 19",
+    "TypeScript",
+    "Tailwind CSS v4",
+    "Capacitor 8 (Android)",
+    "IndexedDB",
+    "JSZip",
+    "PDF.js",
+    "epub.js"
+  ],
+  "milestones": [
+    { "title": "Motor multi-formato (PDF, CBZ/CBR, EPUB, TXT)", "done": true },
+    { "title": "Descargador multi-fuente en español (MangaDex, Olympus, M440) y WebView CAPTCHA", "done": true },
+    { "title": "Empaquetado por capítulos en carpetas locales, filtro de anuncios y optimización de imágenes", "done": true },
+    { "title": "UX Don't Make Me Think con transición de portada clip-path + ink-bleed", "done": true },
+    { "title": "Estantería 3D curva opcional y sistema de 2 temas (Papel Editorial y Sakura Pastel)", "done": true }
+  ],
+  "latest_highlights": [
+    "Sistema estricto de 2 temas visuales: Papel Editorial (papel cálido #ECE8E0, tinta, azul cobalto #1F3FB0 y grano SVG) y Sakura Pastel.",
+    "Vista opcional Estantería Curva 3D interactiva con lomos dinámicos, kanjis en semitono y selector inferior.",
+    "Transición de portada a hoja de detalle con clip-path y máscara SVG ink-bleed."
+  ],
+  "agents_involved": [
+    "Antigravity"
+  ]
+}

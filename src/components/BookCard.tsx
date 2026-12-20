@@ -1,15 +1,25 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { MoreVertical, BookOpen, Check } from 'lucide-react';
 import type { Book } from '../types';
+import type { CoverOriginRect } from './CurvedShelfView';
 
 interface BookCardProps {
   book: Book;
-  onOpenDetails: (book: Book) => void;
+  onOpenDetails: (book: Book, originRect?: CoverOriginRect) => void;
   onRead?: (book: Book) => void;
 }
 
 export const BookCard: React.FC<BookCardProps> = ({ book, onOpenDetails, onRead }) => {
   const [imgError, setImgError] = useState(false);
+  const coverRef = useRef<HTMLDivElement>(null);
+
+  const openDetailsWithOrigin = () => {
+    const r = coverRef.current?.getBoundingClientRect();
+    onOpenDetails(
+      book,
+      r ? { top: r.top, right: r.right, bottom: r.bottom, left: r.left } : undefined
+    );
+  };
 
   const getFormatBadge = (format: string) => {
     switch (format) {
@@ -36,7 +46,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onOpenDetails, onRead 
     if (onRead) {
       onRead(book);
     } else {
-      onOpenDetails(book);
+      openDetailsWithOrigin();
     }
   };
 
@@ -44,6 +54,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onOpenDetails, onRead 
     <div className="group relative flex flex-col cursor-pointer select-none">
       {/* Cover Card */}
       <div
+        ref={coverRef}
         onClick={handleCardClick}
         className="relative aspect-[3/4.2] w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-rose-100/50 dark:bg-zinc-900 shadow-xs group-hover:shadow-xl group-hover:shadow-rose-900/10 dark:group-hover:shadow-black/60 group-hover:-translate-y-1.5 transition-all duration-300 border border-rose-200/70 dark:border-zinc-700/60"
       >
@@ -80,7 +91,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onOpenDetails, onRead 
         <button
           onClick={(e) => {
             e.stopPropagation();
-            onOpenDetails(book);
+            openDetailsWithOrigin();
           }}
           className="absolute top-2 right-2 p-1.5 sm:p-2 rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-md shadow-md z-10 cursor-pointer active:scale-90 transition-transform"
           title="Opciones y detalles del libro"
@@ -114,7 +125,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onOpenDetails, onRead 
       </div>
 
       {/* Book Metadata Below Cover */}
-      <div className="pt-2 px-0.5" onClick={() => onOpenDetails(book)}>
+      <div className="pt-2 px-0.5" onClick={openDetailsWithOrigin}>
         <h3 className="text-xs sm:text-sm font-bold text-[#4c0519] dark:text-[#f3f4f6] line-clamp-1 group-hover:text-rose-600 dark:group-hover:text-zinc-100 transition-colors">
           {book.title}
         </h3>

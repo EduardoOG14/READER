@@ -3,48 +3,114 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  /* Tema 1: Sakura Pastel (Por defecto cuando no está activo .editorial) */
   :root {
-    --bg-main: #fff0f5;           /* Fondo sakura pastel */
-    --bg-card: #ffffff;           /* Tarjeta blanco puro pastel */
-    --bg-card-subtle: #ffe4ec;    /* Elementos suaves sakura */
+    --bg-main: #fff0f5;
+    --bg-card: #ffffff;
+    --bg-card-subtle: #ffe4ec;
     --bg-glass: rgba(255, 240, 245, 0.92);
-    --border-theme: #fecdd9;      /* Borde pétalo sakura */
+    --border-theme: #fecdd9;
     --border-subtle: #ffe4ec;
-    --text-primary: #4c0519;      /* Vino cerezo elegante */
-    --text-secondary: #881337;    /* Rosa cerezo medio */
-    --text-muted: #be123c;        /* Rosado suave */
-    --accent: #f43f6c;            /* Flor de sakura */
+    --text-primary: #4c0519;
+    --text-secondary: #881337;
+    --text-muted: #be123c;
+    --accent: #f43f6c;
     --accent-hover: #e11d4d;
     --accent-subtle: #ffe4ec;
+
+    --paper: #fff0f5;
+    --sheet: #ffffff;
+    --ink: #4c0519;
+    --muted: #881337;
+    --cobalt: #f43f6c;
+    --rule: rgba(136, 19, 55, 0.35);
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  .dark {
-    --bg-main: #121316;           /* Gris industrial oscuro profundo */
-    --bg-card: #1c1d22;           /* Tarjeta gris grafito oscuro */
-    --bg-card-subtle: #26282f;    /* Elementos gris medio oscuro */
-    --bg-glass: rgba(18, 19, 22, 0.94);
-    --border-theme: #383a42;      /* Borde gris estructurado */
-    --border-subtle: #2b2d34;
-    --text-primary: #f3f4f6;      /* Blanco/gris claro nítido */
-    --text-secondary: #d1d5db;    /* Gris neutro suave */
-    --text-muted: #a1a1aa;        /* Gris neutro legible */
-    --accent: #fb7185;            /* Sakura coral suave para modo noche */
-    --accent-hover: #f43f6c;
-    --accent-subtle: rgba(244, 63, 108, 0.16);
+  /* Tema 2: Papel Editorial (Warm Off-White Paper, Tinta & Cobalto) */
+  html.editorial {
+    --bg-main: #ECE8E0;
+    --bg-card: #F3F0EA;
+    --bg-card-subtle: #E4DFD5;
+    --bg-glass: rgba(236, 232, 224, 0.94);
+    --border-theme: rgba(20, 20, 20, 0.16);
+    --border-subtle: rgba(20, 20, 20, 0.09);
+    --text-primary: #141414;
+    --text-secondary: #3f3d38;
+    --text-muted: #6D6A63;
+    --accent: #1F3FB0;
+    --accent-hover: #17308c;
+    --accent-subtle: rgba(31, 63, 176, 0.10);
+
+    --paper: #ECE8E0;
+    --sheet: #F3F0EA;
+    --ink: #141414;
+    --muted: #6D6A63;
+    --cobalt: #1F3FB0;
+    --rule: rgba(20, 20, 20, 0.9);
   }
 
-  /* Mapeo universal de Gris Industrial para modo oscuro */
-  .dark [class*="dark:bg-[#041712]"] { background-color: #121316 !important; }
-  .dark [class*="dark:bg-[#07241c]"] { background-color: #1a1b1f !important; }
-  .dark [class*="dark:bg-[#0a2920]"] { background-color: #212227 !important; }
-  .dark [class*="dark:bg-[#061a12]"] { background-color: #18191d !important; }
-  .dark [class*="dark:bg-[#0f382c]"] { background-color: #2a2c33 !important; }
-  .dark [class*="dark:border-emerald-"] { border-color: rgba(113, 113, 122, 0.45) !important; }
-  .dark [class*="dark:text-emerald-"] { color: #f4f4f5 !important; }
-  .dark [class*="dark:text-[#ecfdf5]"] { color: #f4f4f5 !important; }
-  .dark [class*="dark:text-[#a7f3d0]"] { color: #e4e4e7 !important; }
-  .dark [class*="dark:from-emerald-"] { --tw-gradient-from: #52525b !important; }
-  .dark [class*="dark:to-teal-"], .dark [class*="dark:to-emerald-"] { --tw-gradient-to: #3f3f46 !important; }
+  /* Mapeo limpio de superficies Sakura -> Papel Editorial sin afectar el visor oscuro del lector */
+  html.editorial body,
+  html.editorial #root {
+    font-family: "Inter Tight", "Noto Sans JP", system-ui, -apple-system, sans-serif;
+    background-color: #ECE8E0;
+    color: #141414;
+  }
+
+  html.editorial [class*="bg-[#fff0f5]"] {
+    background-color: #ECE8E0 !important;
+  }
+  html.editorial [class*="bg-[#fff5f8]"] {
+    background-color: rgba(236, 232, 224, 0.92) !important;
+  }
+  html.editorial .bg-white,
+  html.editorial [class*="bg-white/"] {
+    background-color: #F3F0EA !important;
+  }
+  html.editorial [class*="bg-rose-50"],
+  html.editorial [class*="bg-rose-100"],
+  html.editorial [class*="bg-[#ffe4ec]"] {
+    background-color: #E5E0D5 !important;
+  }
+  html.editorial [class*="border-rose-"],
+  html.editorial [class*="border-[#fecdd9]"],
+  html.editorial [class*="border-[#fda4bb]"] {
+    border-color: rgba(20, 20, 20, 0.16) !important;
+  }
+  html.editorial [class*="text-[#4c0519]"] {
+    color: #141414 !important;
+  }
+  html.editorial [class*="text-[#881337]"],
+  html.editorial [class*="text-[#9f1239]"] {
+    color: #6D6A63 !important;
+  }
+  html.editorial [class*="text-rose-5"],
+  html.editorial [class*="text-rose-6"],
+  html.editorial [class*="text-rose-7"],
+  html.editorial [class*="text-rose-8"],
+  html.editorial [class*="text-rose-9"] {
+    color: #1F3FB0 !important;
+  }
+  html.editorial .bg-rose-500,
+  html.editorial .bg-rose-600,
+  html.editorial [class*="from-rose-500"] {
+    background-color: #1F3FB0 !important;
+    background-image: none !important;
+    --tw-gradient-from: #1F3FB0 !important;
+    --tw-gradient-to: #1F3FB0 !important;
+    color: #F3F0EA !important;
+  }
+  html.editorial .hover\:bg-rose-600:hover,
+  html.editorial .hover\:bg-rose-500:hover {
+    background-color: #17308c !important;
+  }
+  html.editorial [class*="shadow-rose-"] {
+    --tw-shadow-color: rgba(31, 63, 176, 0.16) !important;
+  }
+  html.editorial .accent-rose-500 {
+    accent-color: #1F3FB0 !important;
+  }
 
   /* Reading Eye-Care Filters */
   .filter-sepia {
@@ -76,10 +142,32 @@ html, body, #root {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: "Inter Tight", "Noto Sans JP", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background-color: var(--bg-main);
   color: var(--text-primary);
   transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.font-editorial-serif {
+  font-family: "Newsreader", Georgia, serif;
+}
+
+.editorial-lbl {
+  font-family: "Inter Tight", "Noto Sans JP", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 10.5px;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.editorial-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
 }
 
 /* Custom Minimalist Scrollbar */
@@ -91,11 +179,11 @@ html, body, #root {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(244, 63, 108, 0.2);
+  background: rgba(244, 63, 108, 0.22);
   border-radius: 9999px;
 }
-.dark ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.35);
+html.editorial ::-webkit-scrollbar-thumb {
+  background: rgba(31, 63, 176, 0.25);
 }
 
 /* Safe Area Insets for Mobile devices */
@@ -106,7 +194,7 @@ html, body, #root {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Universal Reader Typography: No hyphenation cutting words, comfortable word wrap */
+/* Universal Reader Typography */
 .reader-text, [data-reader-content] {
   -webkit-hyphens: none !important;
   -moz-hyphens: none !important;
@@ -114,6 +202,43 @@ html, body, #root {
   hyphens: none !important;
   word-break: normal !important;
   overflow-wrap: break-word !important;
+}
+
+/* 3D Curved Shelf (Adapted from Leon Vasari Archive) */
+.shelf-halftone-kanji {
+  writing-mode: vertical-rl;
+  font-family: "Noto Sans JP", sans-serif;
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: 0.02em;
+  color: transparent;
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(64, 82, 138, 0.48) 0 36%, transparent 40%),
+    linear-gradient(rgba(110, 122, 160, 0.22), rgba(110, 122, 160, 0.22));
+  background-size: 3px 3px, 100% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+html:not(.editorial) .shelf-halftone-kanji {
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(244, 63, 108, 0.38) 0 36%, transparent 40%),
+    linear-gradient(rgba(244, 63, 108, 0.14), rgba(244, 63, 108, 0.14));
+}
+
+.shelf-face {
+  backface-visibility: hidden;
+  border-radius: 2px;
+}
+
+.shelf-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #0d0c0a;
+  opacity: var(--shade, 0);
+  pointer-events: none;
+  border-radius: inherit;
 }
 
 /* Page Turn Realistic 3D Curl and Slide Animations */
@@ -185,4 +310,12 @@ html, body, #root {
 .animate-page-slide-left {
   animation: pageTurnSlideInLeft 0.22s cubic-bezier(0.2, 0.8, 0.25, 1) forwards;
   will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

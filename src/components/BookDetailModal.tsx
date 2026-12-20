@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId, useCallback } from 'react';
 import {
   X,
   BookOpen,
@@ -36,18 +36,36 @@ import {
   type UpdateDownloadProgress,
 } from '../services/mangaUpdateService';
 
+import type { CoverOriginRect } from './CurvedShelfView';
+
 interface BookDetailModalProps {
   book: Book | null;
   isOpen: boolean;
   onClose: () => void;
+  originRect?: CoverOriginRect;
 }
 
 type ModalTab = 'episodes' | 'synopsis' | 'collection';
 
-export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, onClose }) => {
+const INK_BLOTS: [number, number, number][] = [
+  [100, 155, 0],
+  [215, 280, 90],
+  [160, 60, 165],
+  [60, 355, 225],
+  [255, 115, 270],
+  [165, 400, 315],
+  [145, 220, 135],
+];
+
+export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, onClose, originRect }) => {
   const { categories, editBook, deleteBookById, openReader, updateBookProgress, refreshLibrary } = useApp();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const blotRefs = useRef<(SVGCircleElement | null)[]>([]);
+  const uid = useId().replace(/:/g, '');
+  const inkFilterId = `ink-filter-${uid}`;
+  const inkMaskId = `ink-mask-${uid}`;
 
   const [activeTab, setActiveTab] = useState<ModalTab>('episodes');
   const [title, setTitle] = useState('');
@@ -72,16 +90,89 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
   const [updateResult, setUpdateResult] = useState<MangaUpdateCheckResult | null>(null);
   const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress | null>(null);
 
+  const handleAnimatedClose = useCallback(() => {
+    const el = sheetRef.current;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (el && originRect && !reduced) {
+      const sheetBox = el.getBoundingClientRect();
+      const top = Math.max(0, originRect.top - sheetBox.top);
+      const left = Math.max(0, originRect.left - sheetBox.left);
+      const right = Math.max(0, sheetBox.right - originRect.right);
+      const bottom = Math.max(0, sheetBox.bottom - originRect.bottom);
+      const anim = el.animate(
+        [
+          { clipPath: 'inset(0px 0px 0px 0px round 24px)' },
+          { clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px round 12px)` },
+        ],
+        { duration: 380, easing: 'cubic-bezier(0.76, 0, 0.18, 1)', fill: 'forwards' }
+      );
+      anim.onfinish = () => onClose();
+    } else {
+      onClose();
+    }
+  }, [originRect, onClose]);
+
   // Android Back Button handler
   useBackHandler(() => {
     if (isOpen) {
-      onClose();
+      handleAnimatedClose();
       return true;
     }
     return false;
   }, 100, isOpen);
 
-  const { dragHandleProps, modalStyle } = useSwipeDownToClose({ onClose });
+  const { dragHandleProps, modalStyle } = useSwipeDownToClose({ onClose: handleAnimatedClose });
+
+  // Cover-to-Detail clip-path reveal + Ink-bleed poster animation
+  useEffect(() => {
+    if (!isOpen || !book) return;
+
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const el = sheetRef.current;
+
+    if (el && originRect && !reduced) {
+      const sheetBox = el.getBoundingClientRect();
+      const top = Math.max(0, originRect.top - sheetBox.top);
+      const left = Math.max(0, originRect.left - sheetBox.left);
+      const right = Math.max(0, sheetBox.right - originRect.right);
+      const bottom = Math.max(0, sheetBox.bottom - originRect.bottom);
+
+      el.animate(
+        [
+          { clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px round 12px)` },
+          { clipPath: 'inset(0px 0px 0px 0px round 24px)' },
+        ],
+        { duration: 760, easing: 'cubic-bezier(0.76, 0, 0.18, 1)', fill: 'both' }
+      );
+    }
+
+    // Ink-bleed circles reveal
+    let rafId = 0;
+    if (reduced) {
+      blotRefs.current.forEach(c => c?.setAttribute('r', '450'));
+    } else {
+      blotRefs.current.forEach(c => c?.setAttribute('r', '0'));
+      const startTime = performance.now() + 180;
+      const duration = 950;
+      const tick = (now: number) => {
+        let anyRunning = false;
+        INK_BLOTS.forEach(([, , delay], idx) => {
+          const c = blotRefs.current[idx];
+          if (!c) return;
+          const t = Math.max(0, Math.min(1, (now - (startTime + delay)) / duration));
+          const eased = 1 - Math.pow(1 - t, 3);
+          c.setAttribute('r', String(450 * eased));
+          if (t < 1) anyRunning = true;
+        });
+        if (anyRunning || now < startTime + 400) {
+          rafId = requestAnimationFrame(tick);
+        }
+      };
+      rafId = requestAnimationFrame(tick);
+    }
+
+    return () => cancelAnimationFrame(rafId);
+  }, [isOpen, book?.id, originRect]);
 
   useEffect(() => {
     if (book) {
@@ -323,10 +414,14 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/65 backdrop-blur-xs"
+      onClick={handleAnimatedClose}
+    >
       <div
+        ref={sheetRef}
         style={modalStyle}
-        className="relative w-full max-w-xl bg-white dark:bg-[#18191c] border-t sm:border border-rose-200 dark:border-zinc-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom sm:zoom-in-95 duration-200 max-h-[92vh] flex flex-col text-[#4c0519] dark:text-[#f3f4f6]"
+        className="relative w-full max-w-xl bg-white dark:bg-[#18191c] border-t sm:border border-rose-200 dark:border-zinc-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col text-[#4c0519] dark:text-[#f3f4f6]"
         onClick={e => e.stopPropagation()}
       >
         {/* Hidden File Input for changing cover */}
@@ -365,7 +460,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
             </span>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleAnimatedClose}
             className="p-2 -mr-1 rounded-full text-rose-400 dark:text-zinc-400 hover:bg-rose-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
             title="Cerrar ventana"
           >
@@ -380,12 +475,43 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
             <div className="flex flex-col items-center shrink-0">
               <div className="relative group w-24 sm:w-28 aspect-[3/4.2] rounded-2xl overflow-hidden bg-rose-100 dark:bg-zinc-800 shadow-md border border-rose-200/80 dark:border-zinc-700">
                 {coverUrl && !imgError ? (
-                  <img
-                    src={coverUrl}
-                    alt={book.title}
-                    onError={() => setImgError(true)}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                  />
+                  <svg
+                    viewBox="0 0 300 420"
+                    className="w-full h-full block"
+                    preserveAspectRatio="xMidYMid slice"
+                  >
+                    <defs>
+                      <filter id={inkFilterId} x="-25%" y="-25%" width="150%" height="150%">
+                        <feTurbulence type="fractalNoise" baseFrequency="0.015" numOctaves="3" seed="7" result="noise" />
+                        <feDisplacementMap in="SourceGraphic" in2="noise" scale="85" xChannelSelector="R" yChannelSelector="G" />
+                      </filter>
+                      <mask id={inkMaskId}>
+                        <rect width="300" height="420" fill="black" />
+                        <g filter={`url(#${inkFilterId})`}>
+                          {INK_BLOTS.map(([cx, cy], idx) => (
+                            <circle
+                              key={idx}
+                              ref={el => {
+                                blotRefs.current[idx] = el;
+                              }}
+                              cx={cx}
+                              cy={cy}
+                              r="0"
+                              fill="white"
+                            />
+                          ))}
+                        </g>
+                      </mask>
+                    </defs>
+                    <image
+                      href={coverUrl}
+                      width="300"
+                      height="420"
+                      preserveAspectRatio="xMidYMid slice"
+                      mask={`url(#${inkMaskId})`}
+                      onError={() => setImgError(true)}
+                    />
+                  </svg>
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center text-rose-300 dark:text-zinc-400">
                     <BookOpen className="w-8 h-8 mb-1" />

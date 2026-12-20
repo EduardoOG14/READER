@@ -88,7 +88,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
 ];
 
 export const DEFAULT_SETTINGS: ReadingSettings = {
-  theme: 'dark',
+  theme: 'editorial',
   eyeFilter: 'none',
   warmFilterIntensity: 35,
   brightness: 100,
@@ -468,7 +468,13 @@ export async function deleteCategory(categoryId: string): Promise<void> {
 export async function getSettings(): Promise<ReadingSettings> {
   const db = await getDB();
   const settings = await db.get('settings', 'user_settings');
-  return settings ? { ...DEFAULT_SETTINGS, ...settings } : DEFAULT_SETTINGS;
+  if (!settings) return DEFAULT_SETTINGS;
+  const merged = { ...DEFAULT_SETTINGS, ...settings };
+  // Enforce the two official themes only: Papel Editorial ('editorial') & Sakura Pastel ('light')
+  if ((merged.theme as string) !== 'light') {
+    merged.theme = 'editorial';
+  }
+  return merged;
 }
 
 export async function saveSettings(settings: ReadingSettings): Promise<void> {

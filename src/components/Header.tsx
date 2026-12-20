@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import {
   Search,
-  Moon,
-  Sun,
+  Sparkles,
+  FileText,
   LayoutGrid,
   List,
+  Layers,
   Plus,
   X,
   SlidersHorizontal,
@@ -74,7 +75,7 @@ export const Header: React.FC<HeaderProps> = ({
   }, 90, showSearch);
 
   const toggleTheme = () => {
-    updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' });
+    updateSettings({ theme: settings.theme === 'editorial' ? 'light' : 'editorial' });
   };
 
   const sortOptions: { id: SortOption; label: string; desc: string }[] = [
@@ -196,28 +197,39 @@ export const Header: React.FC<HeaderProps> = ({
                   <div className="text-[10px] font-bold text-rose-900/80 dark:text-zinc-300 uppercase tracking-widest mb-1.5 px-1">
                     Diseño de vista
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 bg-rose-50 dark:bg-zinc-800 p-1 rounded-2xl">
+                  <div className="grid grid-cols-3 gap-1 bg-rose-50 dark:bg-zinc-800 p-1 rounded-2xl">
                     <button
                       onClick={() => setViewMode('grid')}
-                      className={`flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`flex items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                         viewMode === 'grid'
-                          ? 'bg-white dark:bg-zinc-700 text-rose-600 dark:text-white shadow-xs'
-                          : 'text-slate-700 dark:text-zinc-200'
+                          ? 'bg-white text-rose-600 shadow-xs'
+                          : 'text-slate-700'
                       }`}
                     >
                       <LayoutGrid className="w-3.5 h-3.5" />
-                      <span>Cuadrícula</span>
+                      <span>Portadas</span>
                     </button>
                     <button
                       onClick={() => setViewMode('list')}
-                      className={`flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`flex items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                         viewMode === 'list'
-                          ? 'bg-white dark:bg-zinc-700 text-rose-600 dark:text-white shadow-xs'
-                          : 'text-slate-700 dark:text-zinc-200'
+                          ? 'bg-white text-rose-600 shadow-xs'
+                          : 'text-slate-700'
                       }`}
                     >
                       <List className="w-3.5 h-3.5" />
                       <span>Lista</span>
+                    </button>
+                    <button
+                      onClick={() => setViewMode('shelf')}
+                      className={`flex items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                        viewMode === 'shelf'
+                          ? 'bg-white text-rose-600 shadow-xs'
+                          : 'text-slate-700'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>3D</span>
                     </button>
                   </div>
                 </div>
@@ -260,16 +272,16 @@ export const Header: React.FC<HeaderProps> = ({
             <Plus className="w-5 h-5 stroke-[2.4]" />
           </button>
 
-          {/* 3. Dark / Light Theme Toggle */}
+          {/* 3. Theme Toggle: Papel Editorial <-> Sakura Pastel */}
           <button
             onClick={toggleTheme}
-            className="p-2 sm:p-2.5 rounded-2xl text-[#881337] dark:text-zinc-300 hover:bg-rose-100/70 dark:hover:bg-zinc-800 active:scale-95 transition-all cursor-pointer"
-            title={settings.theme === 'dark' ? 'Modo Claro' : 'Modo Oscuro'}
+            className="p-2 sm:p-2.5 rounded-2xl text-[#881337] hover:bg-rose-100/70 active:scale-95 transition-all cursor-pointer"
+            title={settings.theme === 'editorial' ? 'Cambiar a Sakura Pastel' : 'Cambiar a Papel Editorial'}
           >
-            {settings.theme === 'dark' ? (
-              <Sun className="w-5 h-5 text-amber-300 hover:rotate-45 transition-transform" />
+            {settings.theme === 'editorial' ? (
+              <Sparkles className="w-5 h-5 text-[#1F3FB0] transition-transform" />
             ) : (
-              <Moon className="w-5 h-5 text-rose-500 hover:-rotate-12 transition-transform" />
+              <FileText className="w-5 h-5 text-rose-500 transition-transform" />
             )}
           </button>
 

@@ -1,8 +1,7 @@
 import React, { useState, useRef } from 'react';
 import {
   X,
-  Moon,
-  Sun,
+  FileText,
   BookOpen,
   Sliders,
   Sparkles,
@@ -189,40 +188,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             </button>
           </div>
 
-          {/* Theme Selector */}
+          {/* Theme Selector (Strictly Papel Editorial & Sakura Pastel) */}
           <div>
-            <label className="text-xs font-semibold text-rose-900/80 dark:text-zinc-300 uppercase tracking-wider block mb-2">
-              Tema Visual
+            <label className="text-xs font-semibold text-rose-900/80 uppercase tracking-wider block mb-2">
+              Tema Visual (2 estilos oficiales)
             </label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
-                onClick={() => updateSettings({ theme: 'light' })}
-                className={`flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border text-xs font-semibold transition-all cursor-pointer ${
-                  settings.theme === 'light'
-                    ? 'bg-rose-50 border-rose-400 text-rose-700 shadow-xs'
-                    : 'bg-white dark:bg-zinc-900/60 border-rose-200/70 dark:border-zinc-800 text-[#881337] dark:text-zinc-300'
+                onClick={() => updateSettings({ theme: 'editorial' })}
+                className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-xs font-semibold transition-all cursor-pointer ${
+                  settings.theme === 'editorial'
+                    ? 'bg-[#ECE8E0] border-[#1F3FB0] text-[#141414] shadow-xs ring-2 ring-[#1F3FB0]/20'
+                    : 'bg-white border-rose-200/70 text-[#881337]'
                 }`}
               >
-                <div className="w-6 h-6 rounded-full bg-pink-100 border border-pink-300 flex items-center justify-center text-pink-500">
-                  <Sun className="w-4 h-4" />
+                <div className="w-7 h-7 rounded-full bg-[#ECE8E0] border border-[#141414]/25 flex items-center justify-center text-[#1F3FB0]">
+                  <FileText className="w-4 h-4" />
                 </div>
-                <span>Sakura Pastel</span>
-                <span className="text-[10px] font-normal opacity-70">Modo Claro</span>
+                <span className="font-bold">Papel Editorial</span>
+                <span className="text-[10px] font-normal opacity-75">Papel cálido y cobalto</span>
               </button>
 
               <button
-                onClick={() => updateSettings({ theme: 'dark' })}
-                className={`flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border text-xs font-semibold transition-all cursor-pointer ${
-                  settings.theme === 'dark'
-                    ? 'bg-zinc-800 border-zinc-500 text-zinc-100 shadow-xs'
-                    : 'bg-white dark:bg-zinc-900/60 border-rose-200/70 dark:border-zinc-800 text-[#881337] dark:text-zinc-300'
+                onClick={() => updateSettings({ theme: 'light' })}
+                className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-xs font-semibold transition-all cursor-pointer ${
+                  settings.theme === 'light'
+                    ? 'bg-rose-50 border-rose-400 text-rose-700 shadow-xs ring-2 ring-rose-400/20'
+                    : 'bg-white border-rose-200/70 text-[#881337]'
                 }`}
               >
-                <div className="w-6 h-6 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center text-zinc-300">
-                  <Moon className="w-4 h-4" />
+                <div className="w-7 h-7 rounded-full bg-pink-100 border border-pink-300 flex items-center justify-center text-pink-500">
+                  <Sparkles className="w-4 h-4" />
                 </div>
-                <span>Gris Industrial</span>
-                <span className="text-[10px] font-normal opacity-70">Modo Oscuro</span>
+                <span className="font-bold">Sakura Pastel</span>
+                <span className="text-[10px] font-normal opacity-75">Rosa cerezo suave</span>
               </button>
             </div>
           </div>

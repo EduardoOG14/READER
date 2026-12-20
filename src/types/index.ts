@@ -48,7 +48,7 @@ export interface Book {
   chapterNumber?: number; // Chapter number when saved individually
 }
 
-export type ThemeMode = 'light' | 'dark' | 'system';
+export type ThemeMode = 'editorial' | 'light';
 
 export type EyeFilterMode = 'none' | 'sepia' | 'warm' | 'invert';
 

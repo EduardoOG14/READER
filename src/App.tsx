@@ -22,14 +22,15 @@ import { ReaderContainer } from './components/Reader/ReaderContainer';
 import { ReaderErrorBoundary } from './components/ReaderErrorBoundary';
 import { PullToRefresh } from './components/PullToRefresh';
 import { CaptchaChallengeModal } from './components/CaptchaChallengeModal';
+import { CurvedShelfView, type CoverOriginRect, type ShelfItem } from './components/CurvedShelfView';
 import type { Book } from './types';
-import { Loader2, CheckCircle2, Layers, ArrowLeft, Download, Play, X, MoreVertical, BookOpen } from 'lucide-react';
+import { Loader2, CheckCircle2, Layers, ArrowLeft, Download, Play, X, MoreVertical, BookOpen, LayoutGrid, List } from 'lucide-react';
 import { useBackHandler, subscribeExitToast } from './services/backButton';
 import { downloadQueue, type QueueState, type QueueItem } from './services/downloadQueue';
 import { getAllBooks } from './services/storage';
 
 const LibraryView: React.FC = () => {
-  const { filteredBooks, books, viewMode, isLoading, activeBook, openReader, closeReader, selectedCategoryId, categories, refreshLibrary } = useApp();
+  const { filteredBooks, books, viewMode, setViewMode, settings, isLoading, activeBook, openReader, closeReader, selectedCategoryId, categories, refreshLibrary } = useApp();
 
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isCatManagerOpen, setIsCatManagerOpen] = useState(false);
@@ -40,7 +41,7 @@ const LibraryView: React.FC = () => {
   const [isSearchSheetOpen, setIsSearchSheetOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
   const [isBackupOpen, setIsBackupOpen] = useState(false);
-  const [selectedBookForDetails, setSelectedBookForDetails] = useState<Book | null>(null);
+  const [selectedBookForDetails, setSelectedBookForDetails] = useState<{ book: Book; originRect?: CoverOriginRect } | null>(null);
   const [showExitToast, setShowExitToast] = useState(false);
   const [groupBySeries, setGroupBySeries] = useState<boolean>(() => {
     try {
@@ -159,6 +160,58 @@ const LibraryView: React.FC = () => {
     return filteredBooks;
   }, [selectedSeriesName, seriesGroups, filteredBooks]);
 
+  // Build items for optional 3D Curved Shelf View
+  const shelfItems = useMemo<ShelfItem[]>(() => {
+    if (groupBySeries && !selectedSeriesName && hasAnySeries) {
+      const seriesEntries: ShelfItem[] = (Object.entries(seriesGroups.map) as [string, Book[]][]).map(
+        ([sName, sBooks]) => {
+          const avgProgress = Math.round(
+            sBooks.reduce((acc, b) => acc + (b.progress || 0), 0) / Math.max(1, sBooks.length)
+          );
+          const resumeTarget =
+            sBooks.find(b => b.progress > 0 && b.progress < 100) ||
+            sBooks.find(b => b.progress === 0) ||
+            sBooks[0];
+          const hasCh = sBooks.some(b => b.chapterNumber !== undefined);
+
+          return {
+            id: `series-${sName}`,
+            title: sName,
+            subtitle: `${resumeTarget.author || 'Serie'} • ${hasCh ? `${sBooks.length} CAPÍTULOS` : `${sBooks.length} TOMOS`}`,
+            yearOrMeta: `${avgProgress}% COMPLETADO — ${resumeTarget.format.toUpperCase()}`,
+            coverUrl: sBooks[0]?.coverUrl,
+            progress: avgProgress,
+            primaryBook: resumeTarget,
+            seriesName: sName,
+            chapterCount: sBooks.length,
+          };
+        }
+      );
+
+      const standaloneEntries: ShelfItem[] = seriesGroups.standalone.map(b => ({
+        id: b.id,
+        title: b.title,
+        subtitle: `${b.author || 'Obra individual'} • ${b.totalPages} PÁGS`,
+        yearOrMeta: `${b.progress}% — ${b.format.toUpperCase()}`,
+        coverUrl: b.coverUrl,
+        progress: b.progress,
+        primaryBook: b,
+      }));
+
+      return [...seriesEntries, ...standaloneEntries];
+    }
+
+    return displayBooks.map(b => ({
+      id: b.id,
+      title: b.title,
+      subtitle: `${b.author || b.series || 'Obra'} • ${b.totalPages} PÁGS`,
+      yearOrMeta: `${b.progress}% — ${b.format.toUpperCase()}`,
+      coverUrl: b.coverUrl,
+      progress: b.progress,
+      primaryBook: b,
+    }));
+  }, [groupBySeries, selectedSeriesName, hasAnySeries, seriesGroups, displayBooks]);
+
   // Back Button Interceptors for Modals (Priority 110)
   useBackHandler(() => {
     if (selectedBookForDetails) {
@@ -212,7 +265,22 @@ const LibraryView: React.FC = () => {
   const activeCategory = categories.find(c => c.id === selectedCategoryId);
 
   return (
-    <div className="h-screen w-full flex flex-col overflow-hidden bg-[#fff0f5] dark:bg-[#121316] text-[#4c0519] dark:text-[#f3f4f6] transition-colors duration-300">
+    <div className="h-screen w-full flex flex-col overflow-hidden bg-[#fff0f5] text-[#4c0519] transition-colors duration-300">
+      {/* Editorial SVG Paper Grain Overlay (Active only in Papel Editorial theme outside active reader) */}
+      {settings.theme === 'editorial' && !activeBook && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-40 pointer-events-none opacity-55"
+          style={{
+            mixBlendMode: 'multiply',
+            backgroundImage: `url("data:image/svg+xml;utf8,${encodeURIComponent(
+              `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="matrix" values="0 0 0 0 0.45 0 0 0 0 0.42 0 0 0 0 0.38 0 0 0 0.20 0"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>`
+            )}")`,
+            backgroundRepeat: 'repeat',
+          }}
+        />
+      )}
+
       {/* Reader overlay (Hides home, dock and signature completely when active) */}
       {activeBook && (
         <ReaderErrorBoundary onReset={closeReader}>
@@ -252,24 +320,24 @@ const LibraryView: React.FC = () => {
           />
         ) : (
           <>
-            {/* Spotlight Banner: Continue reading current book */}
-            <SpotlightHero />
+            {/* Spotlight Banner: Continue reading current book (hidden in 3D shelf to keep shelf uncluttered) */}
+            {viewMode !== 'shelf' && <SpotlightHero />}
 
-            {/* Collection Section Header / Counter & Sagas Toggle */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 pb-2 border-b border-rose-200/50 dark:border-zinc-800/40 text-xs text-[#881337]/75 dark:text-zinc-300">
+            {/* Collection Section Header / Counter, View Switcher & Sagas Toggle */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 pb-2 border-b border-rose-200/50 text-xs text-[#881337]/75">
               <div className="flex items-center gap-2">
                 {selectedSeriesName ? (
                   <button
                     onClick={() => setSelectedSeriesName(null)}
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-purple-100 dark:bg-purple-950/60 font-bold text-purple-700 dark:text-purple-300 hover:bg-purple-200 transition-colors cursor-pointer"
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-100 font-bold text-rose-700 hover:bg-rose-200 transition-colors cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Todas las Sagas</span>
+                    <span>Todas las Obras</span>
                   </button>
                 ) : null}
-                <span className="font-bold text-[#4c0519] dark:text-[#f3f4f6]">
+                <span className="font-bold text-[#4c0519]">
                   {selectedSeriesName
-                    ? `Saga: ${selectedSeriesName}`
+                    ? selectedSeriesName
                     : activeCategory
                     ? activeCategory.name
                     : 'Todas las obras'}
@@ -280,7 +348,38 @@ const LibraryView: React.FC = () => {
                 </span>
               </div>
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                {/* 1-Tap View Switcher: Grid | List | 3D Shelf */}
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-rose-100/70 border border-rose-200/70">
+                  <button
+                    onClick={() => setViewMode('grid')}
+                    className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                      viewMode === 'grid' ? 'bg-white text-rose-600 shadow-2xs' : 'text-[#881337]/70'
+                    }`}
+                    title="Vista Cuadrícula"
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setViewMode('list')}
+                    className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                      viewMode === 'list' ? 'bg-white text-rose-600 shadow-2xs' : 'text-[#881337]/70'
+                    }`}
+                    title="Vista Lista"
+                  >
+                    <List className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setViewMode('shelf')}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-black tracking-wider uppercase transition-all cursor-pointer flex items-center gap-1 ${
+                      viewMode === 'shelf' ? 'bg-rose-500 text-white shadow-2xs' : 'text-[#881337]/80'
+                    }`}
+                    title="Vista Estantería Curva 3D"
+                  >
+                    <span>3D</span>
+                  </button>
+                </div>
+
                 {/* Toggle Group by Series */}
                 {hasAnySeries && !selectedSeriesName && (
                   <button
@@ -295,18 +394,18 @@ const LibraryView: React.FC = () => {
                     }
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl font-bold transition-all cursor-pointer ${
                       groupBySeries
-                        ? 'bg-purple-600 text-white shadow-xs'
-                        : 'bg-rose-100/70 dark:bg-zinc-800 text-[#881337] dark:text-zinc-300 hover:bg-rose-100'
+                        ? 'bg-rose-500 text-white shadow-xs'
+                        : 'bg-rose-100/70 text-[#881337] hover:bg-rose-100'
                     }`}
                     title="Agrupar capítulos y tomos en su carpeta por obra"
                   >
                     <Layers className="w-3.5 h-3.5" />
-                    <span>{groupBySeries ? 'Carpetas por Obra' : 'Ver por Carpetas'}</span>
+                    <span>{groupBySeries ? 'Carpetas' : 'Sin agrupar'}</span>
                   </button>
                 )}
 
                 {completedCount > 0 && (
-                  <div className="flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
+                  <div className="flex items-center gap-1 font-medium text-emerald-600">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>{completedCount} {completedCount === 1 ? 'leído' : 'leídos'}</span>
                   </div>
@@ -314,8 +413,15 @@ const LibraryView: React.FC = () => {
               </div>
             </div>
 
-            {/* Sagas / Work Folders View */}
-            {groupBySeries && !selectedSeriesName && hasAnySeries ? (
+            {/* Optional 3D Curved Shelf View */}
+            {viewMode === 'shelf' && !(selectedSeriesName && displayBooks.some(b => b.chapterNumber !== undefined)) ? (
+              <CurvedShelfView
+                items={shelfItems}
+                onOpenBook={b => openReader(b)}
+                onOpenDetail={(b, rect) => setSelectedBookForDetails({ book: b, originRect: rect })}
+                onOpenSeries={sName => setSelectedSeriesName(sName)}
+              />
+            ) : groupBySeries && !selectedSeriesName && hasAnySeries ? (
               <div className="space-y-6">
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-rose-900/70 dark:text-zinc-400 mb-3 flex items-center gap-1.5">
@@ -404,7 +510,7 @@ const LibraryView: React.FC = () => {
                           key={book.id}
                           book={book}
                           onRead={b => openReader(b)}
-                          onOpenDetails={b => setSelectedBookForDetails(b)}
+                          onOpenDetails={(b, rect) => setSelectedBookForDetails({ book: b, originRect: rect })}
                         />
                       ))}
                     </div>
@@ -466,7 +572,7 @@ const LibraryView: React.FC = () => {
                           )}
                           {firstBook && (
                             <button
-                              onClick={() => setSelectedBookForDetails(firstBook)}
+                              onClick={() => setSelectedBookForDetails({ book: firstBook })}
                               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 dark:bg-zinc-800 text-[#4c0519] dark:text-zinc-200 border border-rose-200/80 dark:border-zinc-700 font-bold text-xs cursor-pointer hover:bg-rose-100 dark:hover:bg-zinc-700 transition-colors"
                             >
                               <span>Opciones / Más episodios</span>
@@ -537,7 +643,7 @@ const LibraryView: React.FC = () => {
                             <button
                               onClick={e => {
                                 e.stopPropagation();
-                                setSelectedBookForDetails(chBook);
+                                setSelectedBookForDetails({ book: chBook });
                               }}
                               className="p-2 rounded-xl text-slate-400 hover:text-[#4c0519] dark:hover:text-white hover:bg-rose-100/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
                               title="Opciones del capítulo"
@@ -560,7 +666,7 @@ const LibraryView: React.FC = () => {
                       key={book.id}
                       book={book}
                       onRead={b => openReader(b)}
-                      onOpenDetails={b => setSelectedBookForDetails(b)}
+                      onOpenDetails={(b, rect) => setSelectedBookForDetails({ book: b, originRect: rect })}
                     />
                   ))}
                 </div>
@@ -571,7 +677,7 @@ const LibraryView: React.FC = () => {
                       key={book.id}
                       book={book}
                       onRead={b => openReader(b)}
-                      onOpenDetails={b => setSelectedBookForDetails(b)}
+                      onOpenDetails={(b, rect) => setSelectedBookForDetails({ book: b, originRect: rect })}
                     />
                   ))}
                 </div>
@@ -625,7 +731,7 @@ const LibraryView: React.FC = () => {
       <BottomSearchSheet
         isOpen={isSearchSheetOpen}
         onClose={() => setIsSearchSheetOpen(false)}
-        onOpenBookDetails={b => setSelectedBookForDetails(b)}
+        onOpenBookDetails={b => setSelectedBookForDetails({ book: b })}
         onOpenExplore={() => setIsExploreOpen(true)}
       />
 
@@ -659,7 +765,8 @@ const LibraryView: React.FC = () => {
       />
 
       <BookDetailModal
-        book={selectedBookForDetails}
+        book={selectedBookForDetails?.book ?? null}
+        originRect={selectedBookForDetails?.originRect}
         isOpen={!!selectedBookForDetails}
         onClose={() => setSelectedBookForDetails(null)}
       />

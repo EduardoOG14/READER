@@ -208,7 +208,6 @@ export const FilterSettingsSheet: React.FC<FilterSettingsSheetProps> = ({
                     onClick={() => {
                       updateSettings({
                         readingThemePreset: t.id,
-                        theme: t.id === 'day' ? 'light' : 'dark',
                       });
                     }}
                     className={`relative flex items-center gap-3 p-3 rounded-2xl border-2 transition-all active:scale-98 text-left cursor-pointer shadow-xs ${t.bgStyle} ${

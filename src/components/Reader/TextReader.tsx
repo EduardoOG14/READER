@@ -185,7 +185,7 @@ export const TextReader: React.FC<TextReaderProps> = ({
   const activeContent = pages[currentPage - 1] || '';
 
   // Theme preset styling
-  const preset = settings.readingThemePreset || (settings.theme === 'dark' ? 'emerald' : 'day');
+  const preset = settings.readingThemePreset || (settings.theme === 'editorial' ? 'day' : 'sakura');
   let themeContainerStyle = 'bg-white/95 text-slate-900 border-slate-200/80';
   if (preset === 'emerald') {
     themeContainerStyle = 'bg-[#18191c] text-zinc-100 border-zinc-800 shadow-zinc-950/50';

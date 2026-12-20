@@ -1,14 +1,24 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { MoreVertical, BookOpen, Check } from 'lucide-react';
 import type { Book } from '../types';
+import type { CoverOriginRect } from './CurvedShelfView';
 
 interface BookListItemProps {
   book: Book;
-  onOpenDetails: (book: Book) => void;
+  onOpenDetails: (book: Book, originRect?: CoverOriginRect) => void;
   onRead?: (book: Book) => void;
 }
 
 export const BookListItem: React.FC<BookListItemProps> = ({ book, onOpenDetails, onRead }) => {
+  const thumbRef = useRef<HTMLDivElement>(null);
+
+  const openDetailsWithOrigin = () => {
+    const r = thumbRef.current?.getBoundingClientRect();
+    onOpenDetails(
+      book,
+      r ? { top: r.top, right: r.right, bottom: r.bottom, left: r.left } : undefined
+    );
+  };
 
   const formatFileSize = (bytes: number): string => {
     if (bytes < 1024) return `${bytes} B`;
@@ -40,7 +50,7 @@ export const BookListItem: React.FC<BookListItemProps> = ({ book, onOpenDetails,
     if (onRead) {
       onRead(book);
     } else {
-      onOpenDetails(book);
+      openDetailsWithOrigin();
     }
   };
 
@@ -50,7 +60,7 @@ export const BookListItem: React.FC<BookListItemProps> = ({ book, onOpenDetails,
       className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/80 dark:bg-[#18191c]/90 backdrop-blur-xs border border-rose-200/80 dark:border-zinc-800 hover:border-rose-400 dark:hover:border-zinc-700 transition-all cursor-pointer group shadow-2xs hover:shadow-md active:scale-99"
     >
       {/* Thumbnail */}
-      <div className="relative w-13 h-17 sm:w-14 sm:h-18 rounded-xl overflow-hidden bg-rose-50 dark:bg-zinc-800 shrink-0 border border-rose-200/60 dark:border-zinc-700">
+      <div ref={thumbRef} className="relative w-13 h-17 sm:w-14 sm:h-18 rounded-xl overflow-hidden bg-rose-50 dark:bg-zinc-800 shrink-0 border border-rose-200/60 dark:border-zinc-700">
         {book.coverUrl ? (
           <img
             src={book.coverUrl}
@@ -138,7 +148,7 @@ export const BookListItem: React.FC<BookListItemProps> = ({ book, onOpenDetails,
       <button
         onClick={(e) => {
           e.stopPropagation();
-          onOpenDetails(book);
+          openDetailsWithOrigin();
         }}
         className="p-2 rounded-xl text-rose-400 dark:text-zinc-400 hover:text-rose-700 dark:hover:text-zinc-200 hover:bg-rose-100/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
         title="Opciones de libro"
