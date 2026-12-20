@@ -21,10 +21,10 @@
     { "title": "Estantería 3D curva opcional y sistema de 2 temas (Papel Editorial y Sakura Pastel)", "done": true }
   ],
   "latest_highlights": [
-    "Corregido error <!doctype JSONObject en descargas nativas Android (MangaDex en BackgroundDownloadService ahora usa User-Agent API dedicado y cookies de WebView, validando JSON antes de parsear).",
-    "Corregido contraste nocturno de tarjetas de error y botón Descartar en Centro de Descargas y alertas globales.",
-    "Corregida desaparición intermitente de portadas en vista 3D y lomos actualizados a blanco editorial (#FAFAFA).",
-    "Buscador directo encima de filtros de biblioteca, barra inferior de 4 pestañas, modo nocturno exclusivo y optimizaciones para gama baja."
+    "Corregido z-index del lector (z-[90]) y cierre automático de Catálogo/Descargas al abrir una obra con 'Leer ahora', evitando que el catálogo tape la pantalla del lector.",
+    "Gesto de iluminación en borde izquierdo ahora exige desplazamiento vertical intencional (>=18px) y zoom PDF reubicado en bottom-44 z-50 encima de la barra de páginas.",
+    "Lectura fluida al deslizar rápido: precarga progresiva en segundo plano en MangaReader y pre-renderizado anticipado en PdfReader sin avisos de 'Cargando página'.",
+    "Corregido error <!doctype JSONObject en descargas de MangaDex, portadas 3D estables con lomos blancos (#FAFAFA) y temas oscuros nocturnos."
   ],
   "agents_involved": [
     "Antigravity"

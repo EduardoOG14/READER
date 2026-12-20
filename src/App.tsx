@@ -283,6 +283,20 @@ const LibraryView: React.FC = () => {
     }));
   }, [groupBySeries, selectedSeriesName, hasAnySeries, seriesGroups, displayBooks, pendingUpdates]);
 
+  // Close any open catalog, download, or menu overlays whenever a book opens in the reader
+  useEffect(() => {
+    if (!activeBook) return;
+    setSelectedBookForDetails(null);
+    setIsExploreOpen(false);
+    setIsDownloadCenterOpen(false);
+    setIsQuickMenuOpen(false);
+    setIsSettingsOpen(false);
+    setIsCatManagerOpen(false);
+    setIsImportOpen(false);
+    setIsStatsOpen(false);
+    setIsBackupOpen(false);
+  }, [activeBook]);
+
   // Back Button Interceptors for Modals (Priority 110)
   useBackHandler(() => {
     if (selectedBookForDetails) {

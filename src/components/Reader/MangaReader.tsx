@@ -38,7 +38,7 @@ const WebtoonPage: React.FC<WebtoonPageProps> = React.memo(
             setIsInView(true);
           }
         },
-        { rootMargin: '1200px 0px' }
+        { rootMargin: '3600px 0px' }
       );
 
       observer.observe(el);
@@ -75,7 +75,7 @@ const WebtoonPage: React.FC<WebtoonPageProps> = React.memo(
         data-page={pageNum}
         className="w-full flex items-center justify-center bg-transparent"
         style={{
-          minHeight: '200px',
+          minHeight: url ? '120px' : '62vh',
           contain: 'paint layout',
         }}
       >
@@ -83,8 +83,7 @@ const WebtoonPage: React.FC<WebtoonPageProps> = React.memo(
           <img
             src={url}
             alt={`Página ${pageNum}`}
-            decoding="async"
-            loading="lazy"
+            loading="eager"
             className="w-full h-auto block select-none pointer-events-none"
             style={{
               transform: 'translateZ(0)',
@@ -92,9 +91,10 @@ const WebtoonPage: React.FC<WebtoonPageProps> = React.memo(
             }}
           />
         ) : (
-          <div className="h-64 flex items-center justify-center text-slate-500 dark:text-zinc-300 font-semibold text-xs">
-            Cargando página {pageNum}...
-          </div>
+          <div
+            aria-hidden="true"
+            className="w-full h-[62vh] bg-white/[0.03]"
+          />
         )}
       </div>
     );
@@ -332,14 +332,17 @@ export const MangaReader: React.FC<MangaReaderProps> = ({
     [zip, pageFilenames, triggerBatchUrlsUpdate]
   );
 
-  // Preload current, previous, and next page(s) (taking dual-page into account)
+  // Preload current, previous, and next 6 page(s) immediately
   useEffect(() => {
     if (!zip || pageFilenames.length === 0) return;
     const currentIndex = currentPage - 1;
 
     loadPageUrl(currentIndex);
-    if (currentIndex + 1 < pageFilenames.length) loadPageUrl(currentIndex + 1);
-    if (currentIndex + 2 < pageFilenames.length) loadPageUrl(currentIndex + 2);
+    for (let offset = 1; offset <= 6; offset++) {
+      if (currentIndex + offset < pageFilenames.length) {
+        loadPageUrl(currentIndex + offset);
+      }
+    }
     if (currentIndex - 1 >= 0) loadPageUrl(currentIndex - 1);
     if (currentIndex - 2 >= 0) loadPageUrl(currentIndex - 2);
 
@@ -347,7 +350,7 @@ export const MangaReader: React.FC<MangaReaderProps> = ({
     if (settings.mangaDirection !== 'webtoon') {
       let pruned = false;
       urlsRef.current.forEach((url, idx) => {
-        if (Math.abs(idx - currentIndex) > 10) {
+        if (Math.abs(idx - currentIndex) > 12) {
           URL.revokeObjectURL(url);
           urlsRef.current.delete(idx);
           pruned = true;
@@ -358,6 +361,34 @@ export const MangaReader: React.FC<MangaReaderProps> = ({
       }
     }
   }, [zip, currentPage, pageFilenames, loadPageUrl, settings.mangaDirection, isDualPageActive]);
+
+  // Progressive background pre-extraction in Webtoon / continuous mode so fast scrolling never stalls
+  useEffect(() => {
+    if (!zip || pageFilenames.length === 0 || settings.mangaDirection !== 'webtoon') return;
+    let cancelled = false;
+    let cursor = Math.max(0, currentPage - 1);
+
+    const step = async () => {
+      if (cancelled) return;
+      let extracted = 0;
+      while (cursor < pageFilenames.length && extracted < 2) {
+        if (!urlsRef.current.has(cursor)) {
+          await loadPageUrl(cursor);
+          extracted++;
+        }
+        cursor++;
+      }
+      if (!cancelled && cursor < pageFilenames.length) {
+        setTimeout(step, 35);
+      }
+    };
+
+    const timer = setTimeout(step, 80);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [zip, pageFilenames, settings.mangaDirection, loadPageUrl]);
 
   // Track active visible page and coordinate Webtoon scrolling without flickering
   const internalActivePageRef = useRef<number>(currentPage);
@@ -535,7 +566,7 @@ export const MangaReader: React.FC<MangaReaderProps> = ({
     return (
       <div
         onClick={e => e.stopPropagation()}
-        className={`fixed top-16 right-4 z-40 bg-slate-900/90 dark:bg-zinc-900/95 backdrop-blur-md border border-slate-700/80 dark:border-zinc-700 rounded-2xl px-3 py-1.5 flex items-center gap-2 shadow-2xl transition-all duration-200 ${
+        className={`fixed top-[calc(env(safe-area-inset-top,0px)+84px)] right-4 z-50 bg-slate-900/95 border border-slate-700/80 rounded-2xl px-3 py-1.5 flex items-center gap-2 shadow-2xl transition-all duration-200 ${
           showControls ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-4 pointer-events-none'
         }`}
       >
@@ -689,9 +720,7 @@ export const MangaReader: React.FC<MangaReaderProps> = ({
                 }`}
               />
             ) : (
-              <div className="w-48 h-64 flex items-center justify-center text-slate-400 text-xs">
-                Cargando pág. {leftPageNum}...
-              </div>
+              <div className="w-[44vw] h-[75vh] bg-white/[0.04] rounded-xl animate-pulse" />
             )}
             {/* Spine fold crease shadow */}
             <div className="absolute top-0 right-0 bottom-0 w-6 pointer-events-none bg-gradient-to-l from-black/30 via-black/10 to-transparent" />
@@ -711,9 +740,7 @@ export const MangaReader: React.FC<MangaReaderProps> = ({
                 }`}
               />
             ) : (
-              <div className="w-48 h-64 flex items-center justify-center text-slate-400 text-xs">
-                Cargando pág. {rightPageNum}...
-              </div>
+              <div className="w-[44vw] h-[75vh] bg-white/[0.04] rounded-xl animate-pulse" />
             )}
             {/* Spine fold crease shadow */}
             <div className="absolute top-0 left-0 bottom-0 w-6 pointer-events-none bg-gradient-to-r from-black/30 via-black/10 to-transparent" />
@@ -745,7 +772,7 @@ export const MangaReader: React.FC<MangaReaderProps> = ({
               )}
             </>
           ) : (
-            <div className="text-slate-300 dark:text-zinc-300 text-sm">Cargando página {currentPage}...</div>
+            <div className="w-[82vw] max-w-md h-[75vh] bg-white/[0.04] rounded-xl animate-pulse" />
           )}
         </div>
       )}

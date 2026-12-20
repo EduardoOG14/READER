@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import * as pdfjsLib from 'pdfjs-dist';
 import { ZoomIn, ZoomOut, Lock, Unlock } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { isPerfLiteActive } from '../../services/devicePerformance';
 
 if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
@@ -77,7 +78,7 @@ const ContinuousPage: React.FC<ContinuousPageProps> = React.memo(({
           setIsInView(true);
         }
       },
-      { rootMargin: '1200px 0px' }
+      { rootMargin: '3200px 0px' }
     );
 
     observer.observe(el);
@@ -123,7 +124,7 @@ const ContinuousPage: React.FC<ContinuousPageProps> = React.memo(({
       const context = canvas.getContext('2d');
       if (!context) return;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, isPerfLiteActive() ? 1.25 : 1.75);
       canvas.width = Math.floor(viewport.width * dpr);
       canvas.height = Math.floor(viewport.height * dpr);
       canvas.style.width = '100%';
@@ -176,15 +177,15 @@ const ContinuousPage: React.FC<ContinuousPageProps> = React.memo(({
       className="w-full flex flex-col items-center select-none m-0 p-0"
     >
       <div
-        className="w-full relative flex items-center justify-center bg-white overflow-hidden m-0 p-0"
+        className="w-full relative flex items-center justify-center bg-[#181b22] overflow-hidden m-0 p-0"
         style={!hasRenderedOnceRef.current ? { aspectRatio } : undefined}
       >
         <canvas ref={canvasRef} className="block w-full h-auto mx-auto select-none m-0 p-0" />
         {!hasRenderedOnceRef.current && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-white dark:bg-zinc-900 text-slate-600 dark:text-zinc-200 text-xs gap-2.5 select-none min-h-[380px]">
-            <div className="w-6 h-6 border-2 border-slate-300 dark:border-zinc-700 border-t-zinc-600 dark:border-t-zinc-200 rounded-full animate-spin" />
-            <span className="font-semibold text-slate-700 dark:text-zinc-200">Cargando página {pageNum}...</span>
-          </div>
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-[#181b22] animate-pulse select-none min-h-[380px]"
+          />
         )}
       </div>
     </div>
@@ -530,7 +531,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
         const container = containerRef.current;
         const containerWidth = container ? container.clientWidth : window.innerWidth;
         const containerHeight = container ? container.clientHeight : window.innerHeight;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, isPerfLiteActive() ? 1.25 : 1.75);
 
         // Render Left Page (Page A)
         const pageA = await pdfDoc.getPage(pageNum);
@@ -868,7 +869,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     return (
       <div
         onClick={e => e.stopPropagation()}
-        className="fixed bottom-24 right-4 z-40 bg-slate-900/90 dark:bg-[#121316]/95 backdrop-blur-md border border-slate-800 dark:border-zinc-800 rounded-2xl p-1.5 flex flex-col gap-1.5 shadow-2xl animate-in fade-in duration-150"
+        className="fixed bottom-44 right-4 z-50 bg-slate-900/95 border border-slate-700/80 rounded-2xl p-1.5 flex flex-col gap-1.5 shadow-2xl animate-in fade-in duration-150"
       >
         {/* Lock Zoom Toggle */}
         <button

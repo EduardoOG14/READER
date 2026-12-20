@@ -396,41 +396,73 @@ export const ReaderContainer: React.FC = () => {
     }
   };
 
-  // --- Moon+ Reader Edge Brightness Gesture ---
+  // --- Moon+ Reader Edge Brightness Gesture (only triggers on deliberate vertical drag along far-left edge) ---
   const edgeTouchRef = useRef<{
     active: boolean;
+    triggered: boolean;
+    startX: number;
     startY: number;
     startBrightness: number;
     timer: any;
   }>({
     active: false,
+    triggered: false,
+    startX: 0,
     startY: 0,
     startBrightness: settings.brightness || 100,
     timer: null,
   });
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) {
+      edgeTouchRef.current.active = false;
+      return;
+    }
     const touch = e.touches[0];
-    if (touch && touch.clientX < 45) {
-      // Touch within left 45px edge
+    if (touch && touch.clientX < 36) {
+      if (edgeTouchRef.current.timer) clearTimeout(edgeTouchRef.current.timer);
       edgeTouchRef.current = {
         active: true,
+        triggered: false,
+        startX: touch.clientX,
         startY: touch.clientY,
         startBrightness: settings.brightness || 100,
         timer: null,
       };
-      setHudBrightness(settings.brightness || 100);
-      setShowBrightnessHud(true);
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
     if (!edgeTouchRef.current.active) return;
+    if (e.touches.length !== 1) {
+      edgeTouchRef.current.active = false;
+      return;
+    }
     const touch = e.touches[0];
     if (!touch) return;
 
+    const absX = Math.abs(touch.clientX - edgeTouchRef.current.startX);
     const deltaY = edgeTouchRef.current.startY - touch.clientY;
-    // Every 3px of vertical movement = 1% brightness change
+    const absY = Math.abs(deltaY);
+
+    if (!edgeTouchRef.current.triggered) {
+      // Cancel immediately if user is swiping horizontally or tapping
+      if (absX >= 14 && absX > absY) {
+        edgeTouchRef.current.active = false;
+        return;
+      }
+      // Require at least 18px deliberate vertical swipe before showing HUD
+      if (absY < 18 || absY <= absX * 1.6) {
+        return;
+      }
+      edgeTouchRef.current.triggered = true;
+      edgeTouchRef.current.startY = touch.clientY;
+      setHudBrightness(edgeTouchRef.current.startBrightness);
+      setShowBrightnessHud(true);
+      return;
+    }
+
+    // Every 2.5px of vertical movement after activation = 1% brightness change
     const deltaBrightness = Math.round(deltaY / 2.5);
     const newBrightness = Math.max(20, Math.min(100, edgeTouchRef.current.startBrightness + deltaBrightness));
 
@@ -441,11 +473,15 @@ export const ReaderContainer: React.FC = () => {
 
   const handleTouchEnd = () => {
     if (edgeTouchRef.current.active) {
+      const wasTriggered = edgeTouchRef.current.triggered;
       edgeTouchRef.current.active = false;
-      if (edgeTouchRef.current.timer) clearTimeout(edgeTouchRef.current.timer);
-      edgeTouchRef.current.timer = setTimeout(() => {
-        setShowBrightnessHud(false);
-      }, 1200);
+      edgeTouchRef.current.triggered = false;
+      if (wasTriggered) {
+        if (edgeTouchRef.current.timer) clearTimeout(edgeTouchRef.current.timer);
+        edgeTouchRef.current.timer = setTimeout(() => {
+          setShowBrightnessHud(false);
+        }, 1200);
+      }
     }
   };
 
@@ -514,7 +550,7 @@ export const ReaderContainer: React.FC = () => {
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className={`fixed inset-0 z-50 flex flex-col ${containerBg} select-none overflow-hidden transition-colors duration-200`}
+      className={`fixed inset-0 z-[90] flex flex-col ${containerBg} select-none overflow-hidden transition-colors duration-200`}
     >
       {/* Visual Comfort Overlays */}
       {/* 1. Amber / Warm Light Overlay (Anti Luz Azul) */}
