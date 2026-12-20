@@ -116,8 +116,9 @@ export const m440Provider: MangaProvider = {
   badgeColor: '#ec4899',
   description: 'Amplio catálogo clásico y moderno de manga en español',
 
-  async browsePopular(_page = 1, promptOnChallenge = true): Promise<ProviderMangaResult[]> {
-    const html = await httpGetText(`${BASE_URL}/`, {
+  async browsePopular(page = 1, promptOnChallenge = true): Promise<ProviderMangaResult[]> {
+    const targetUrl = page <= 1 ? `${BASE_URL}/` : `${BASE_URL}/latest-release?page=${page}`;
+    const html = await httpGetText(targetUrl, {
       timeoutMs: 15000,
       promptOnChallenge,
       siteName: 'M440 (Mangas.in)',
@@ -125,9 +126,9 @@ export const m440Provider: MangaProvider = {
 
     const results: ProviderMangaResult[] = [];
     const seen = new Set<string>();
-    const cardRegex = /href="https?:\/\/m440\.in\/manga\/([a-z0-9-]+)"[^>]*>[\s\S]{0,400}?<img[^>]+src="([^"]+)"[^>]*alt="([^"]+)"/gi;
+    const cardRegex = /href="https?:\/\/m440\.in\/manga\/([a-z0-9-]+)"[^>]*>[\s\S]{0,450}?<img[^>]+(?:data-src|src)="([^"]+)"[^>]*alt="([^"]+)"/gi;
     let m: RegExpExecArray | null;
-    while ((m = cardRegex.exec(html)) !== null && results.length < 24) {
+    while ((m = cardRegex.exec(html)) !== null && results.length < 120) {
       const slug = m[1];
       if (seen.has(slug)) continue;
       seen.add(slug);

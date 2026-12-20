@@ -66,10 +66,13 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
   const subMaskRef = useRef<HTMLDivElement>(null);
 
   const count = items.length;
+  const startAtZero = compact || count > 24;
+
+  // Build virtual slots: when count >= 25, 1 copy is enough for full infinite circular shelf
   const virtualSlots = useMemo(() => {
     if (count === 0) return [];
     if (count === 1) return [{ item: items[0], realIdx: 0, vIdx: 0 }];
-    const copies = Math.max(3, Math.ceil(24 / count));
+    const copies = count >= 25 ? 1 : Math.max(3, Math.ceil(24 / count));
     const list: { item: ShelfItem; realIdx: number; vIdx: number }[] = [];
     let vIdx = 0;
     for (let c = 0; c < copies; c++) {
@@ -81,17 +84,38 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
   }, [items, count]);
 
   const totalV = virtualSlots.length;
-  const initialIndex = count > 1 ? Math.floor(count / 2) + count : 0;
+  const initialReal = count > 1 ? (startAtZero ? 0 : Math.floor(count / 2) % count) : 0;
+  const initialVirtual = count > 1 && totalV > count ? initialReal + count : initialReal;
 
-  const [activeRealIdx, setActiveRealIdx] = useState<number>(
-    count > 1 ? Math.floor(count / 2) % count : 0
-  );
+  const [activeRealIdx, setActiveRealIdx] = useState<number>(initialReal);
+
+  // Sliding window of mounted slots (±15 around activeRealIdx) so unlimited items run at 60fps
+  const visibleSlots = useMemo(() => {
+    if (totalV <= 34) return virtualSlots;
+    const windowRadius = 15;
+    const seen = new Set<number>();
+    const slice: { item: ShelfItem; realIdx: number; vIdx: number }[] = [];
+    for (let offset = -windowRadius; offset <= windowRadius; offset++) {
+      const vIdx = ((activeRealIdx + offset) % totalV + totalV) % totalV;
+      if (!seen.has(vIdx) && virtualSlots[vIdx]) {
+        seen.add(vIdx);
+        slice.push(virtualSlots[vIdx]);
+      }
+    }
+    return slice;
+  }, [virtualSlots, totalV, activeRealIdx]);
+
+  const visibleVIndicesRef = useRef<number[]>([]);
+  visibleVIndicesRef.current = useMemo(() => visibleSlots.map(s => s.vIdx), [visibleSlots]);
+
+  const prevCountRef = useRef<number>(count);
+  const prevFirstIdRef = useRef<string | undefined>(items[0]?.id);
 
   // Mutable animation state inside ref for 60fps single rAF loop
   const animState = useRef({
-    s: initialIndex,
-    T: initialIndex,
-    dotPos: count > 1 ? Math.floor(count / 2) : 0,
+    s: initialVirtual,
+    T: initialVirtual,
+    dotPos: initialReal,
     tiltX: 0,
     tiltY: 0,
     mx: 0,
@@ -100,23 +124,42 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     lifts: new Float32Array(Math.max(1, totalV)),
     dragging: false,
     dragStartX: 0,
-    dragT0: initialIndex,
+    dragT0: initialVirtual,
     movedAfterDown: false,
-    lastActiveIdx: count > 1 ? Math.floor(count / 2) % count : 0,
+    lastActiveIdx: initialReal,
     wheelTimer: 0 as any,
   });
 
-  // Reset position when item count changes significantly
+  // Reset position only when list identity changes or shrinks, preserving scroll when appending pages
   useEffect(() => {
-    const startIdx = count > 1 ? Math.floor(count / 2) + count : 0;
-    const realStart = count > 1 ? Math.floor(count / 2) % count : 0;
-    animState.current.s = startIdx;
-    animState.current.T = startIdx;
-    animState.current.dotPos = realStart;
-    animState.current.lifts = new Float32Array(Math.max(1, virtualSlots.length));
-    animState.current.lastActiveIdx = realStart;
+    const st = animState.current;
+    const firstId = items[0]?.id;
+    const appendedOnly =
+      count >= prevCountRef.current &&
+      prevCountRef.current > 0 &&
+      firstId !== undefined &&
+      firstId === prevFirstIdRef.current &&
+      !(prevCountRef.current < 25 && count >= 25);
+
+    prevCountRef.current = count;
+    prevFirstIdRef.current = firstId;
+
+    if (appendedOnly) {
+      const nextLifts = new Float32Array(Math.max(1, totalV));
+      nextLifts.set(st.lifts.subarray(0, nextLifts.length));
+      st.lifts = nextLifts;
+      return;
+    }
+
+    const realStart = count > 1 ? (compact || count > 24 ? 0 : Math.floor(count / 2) % count) : 0;
+    const startIdx = count > 1 && totalV > count ? realStart + count : realStart;
+    st.s = startIdx;
+    st.T = startIdx;
+    st.dotPos = realStart;
+    st.lifts = new Float32Array(Math.max(1, totalV));
+    st.lastActiveIdx = realStart;
     setActiveRealIdx(realStart);
-  }, [count, virtualSlots.length]);
+  }, [count, totalV, compact, items]);
 
   // Notify parent whenever centered item changes
   useEffect(() => {
@@ -242,15 +285,12 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         st.s += (st.T - st.s) * (1 - Math.exp(-k * dt));
       }
 
-      // Keep s within safe range for infinite wrapping
+      // Keep s within safe range for infinite modular wrapping
       if (count > 1 && totalV > 0) {
-        const loopThreshold = count * 2;
-        if (st.s > totalV - count) {
-          st.s -= loopThreshold;
-          st.T -= loopThreshold;
-        } else if (st.s < count) {
-          st.s += loopThreshold;
-          st.T += loopThreshold;
+        if (st.s >= totalV || st.s < 0) {
+          const shift = Math.floor(st.s / totalV) * totalV;
+          st.s -= shift;
+          st.T -= shift;
         }
       }
 
@@ -282,8 +322,10 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       st.tiltY += (targetTiltY - st.tiltY) * tiltEase;
       st.tiltX += (targetTiltX - st.tiltX) * tiltEase;
 
-      // Render each virtual tape
-      for (let v = 0; v < totalV; v++) {
+      // Render only mounted virtual tapes in visible window
+      const mountedIndices = visibleVIndicesRef.current;
+      for (let i = 0; i < mountedIndices.length; i++) {
+        const v = mountedIndices[i];
         const el = tapeRefs.current[v];
         if (!el) continue;
 
@@ -394,6 +436,24 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     }
   };
 
+  const getActiveCoverRect = (): CoverOriginRect | undefined => {
+    let bestV = -1;
+    let bestDist = Infinity;
+    const st = animState.current;
+    for (const slot of visibleSlots) {
+      if (slot.realIdx !== activeRealIdx) continue;
+      let dist = ((slot.vIdx - st.s) % totalV + totalV) % totalV;
+      if (dist >= totalV / 2) dist -= totalV;
+      const absD = Math.abs(dist);
+      if (absD < bestDist) {
+        bestDist = absD;
+        bestV = slot.vIdx;
+      }
+    }
+    const rect = bestV >= 0 ? coverFaceRefs.current[bestV]?.getBoundingClientRect() : undefined;
+    return rect ? { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left } : undefined;
+  };
+
   // Keyboard navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -403,17 +463,12 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       } else if (e.key === 'ArrowLeft') {
         animState.current.T -= 1;
       } else if (e.key === 'Enter' && items[activeRealIdx]) {
-        const activeV = virtualSlots.find(slot => slot.realIdx === activeRealIdx);
-        const rect = activeV ? coverFaceRefs.current[activeV.vIdx]?.getBoundingClientRect() : undefined;
-        triggerPrimaryDetail(
-          items[activeRealIdx],
-          rect ? { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left } : undefined
-        );
+        triggerPrimaryDetail(items[activeRealIdx], getActiveCoverRect());
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeRealIdx, items, virtualSlots]);
+  }, [activeRealIdx, items, visibleSlots]);
 
   if (count === 0) return null;
 
@@ -543,7 +598,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
           className="absolute left-1/2 top-0 w-0 h-0"
           style={{ transformStyle: 'preserve-3d' }}
         >
-          {virtualSlots.map(({ item, realIdx, vIdx }) => (
+          {visibleSlots.map(({ item, realIdx, vIdx }) => (
             <div
               key={`${item.id}-${vIdx}`}
               ref={el => {
@@ -663,16 +718,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
           onClick={e => {
             e.stopPropagation();
             if (!activeItem.primaryBook) return;
-            const activeV = virtualSlots.find(slot => slot.realIdx === activeRealIdx);
-            const rect = activeV
-              ? coverFaceRefs.current[activeV.vIdx]?.getBoundingClientRect()
-              : undefined;
-            onOpenDetail(
-              activeItem.primaryBook,
-              rect
-                ? { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left }
-                : undefined
-            );
+            onOpenDetail(activeItem.primaryBook, getActiveCoverRect());
           }}
           className="absolute z-20 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer shadow-md transition-colors hover:scale-105"
           style={{
@@ -856,44 +902,66 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       </div>
       )}
 
-      {/* Bottom Timeline / Index Ruler Scrubber */}
+      {/* Bottom Timeline / Index Ruler Scrubber (sampled ticks for unlimited items + click-anywhere track) */}
       {count > 1 && (
         <div className={`absolute inset-x-4 sm:inset-x-9 z-20 flex flex-col justify-center ${hideCaption ? 'bottom-1 h-7' : 'bottom-3 h-10'}`}>
-          <div className="relative w-full h-6 flex items-center">
+          <div
+            className="relative w-full h-6 flex items-center cursor-pointer"
+            onClick={e => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (rect.width <= 0) return;
+              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+              jumpToIndex(Math.round(ratio * (count - 1)));
+            }}
+          >
             <div
-              className="w-full h-[1px] opacity-75"
+              className="w-full h-[1px] opacity-75 pointer-events-none"
               style={{ backgroundColor: 'var(--cobalt)' }}
             />
-            {items.map((it, idx) => {
-              const leftPct = (idx / Math.max(1, count - 1)) * 100;
-              const majorStep = Math.max(1, Math.ceil(count / 10));
-              const isMajor = idx === 0 || idx === count - 1 || idx % majorStep === 0;
-              return (
-                <button
-                  key={it.id}
-                  type="button"
-                  onClick={() => jumpToIndex(idx)}
-                  className="absolute -translate-x-1/2 flex flex-col items-center cursor-pointer py-2 px-1 group"
-                  style={{ left: `${leftPct}%` }}
-                  title={it.title}
-                >
-                  <span
-                    className={`w-[1px] transition-opacity ${
-                      isMajor ? 'h-3 opacity-75' : 'h-1.5 opacity-35 group-hover:opacity-80'
-                    }`}
-                    style={{ backgroundColor: 'var(--cobalt)' }}
-                  />
-                  {!hideCaption && isMajor && (
+            {(() => {
+              const tickStep = count > 30 ? Math.ceil(count / 30) : 1;
+              const majorStep = Math.max(1, Math.ceil(count / 8));
+              const sampledIndices: number[] = [];
+              for (let idx = 0; idx < count; idx += tickStep) {
+                sampledIndices.push(idx);
+              }
+              if (sampledIndices[sampledIndices.length - 1] !== count - 1) {
+                sampledIndices.push(count - 1);
+              }
+              return sampledIndices.map(idx => {
+                const it = items[idx];
+                const leftPct = (idx / Math.max(1, count - 1)) * 100;
+                const isMajor = idx === 0 || idx === count - 1 || idx % majorStep === 0;
+                return (
+                  <button
+                    key={it.id}
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation();
+                      jumpToIndex(idx);
+                    }}
+                    className="absolute -translate-x-1/2 flex flex-col items-center cursor-pointer py-2 px-1 group"
+                    style={{ left: `${leftPct}%` }}
+                    title={it.title}
+                  >
                     <span
-                      className="text-[9px] font-semibold mt-0.5 opacity-80 hidden sm:block"
-                      style={{ color: 'var(--cobalt)' }}
-                    >
-                      {idx + 1}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+                      className={`w-[1px] transition-opacity ${
+                        isMajor ? 'h-3 opacity-75' : 'h-1.5 opacity-35 group-hover:opacity-80'
+                      }`}
+                      style={{ backgroundColor: 'var(--cobalt)' }}
+                    />
+                    {!hideCaption && isMajor && (
+                      <span
+                        className="text-[9px] font-semibold mt-0.5 opacity-80 hidden sm:block"
+                        style={{ color: 'var(--cobalt)' }}
+                      >
+                        {idx + 1}
+                      </span>
+                    )}
+                  </button>
+                );
+              });
+            })()}
 
             {/* Gliding Dot */}
             <div

@@ -17,6 +17,7 @@ import { getProvider } from './providers/providerRegistry';
 import type { ProviderId } from './providers/types';
 import { processMangaPage } from './imageProcessor';
 import { parseEpubFile } from './parsers/epubParser';
+import { resolveInternetArchiveEpubUrl } from './internetArchiveService';
 import {
   cancelNativeJob,
   consumeNativeCompletedBooks,
@@ -328,6 +329,7 @@ class DownloadQueueService {
           sourceUrl: q.item.sourceUrl,
           epubUrl: q.item.epubUrl,
           gutenbergId: q.item.gutenbergId,
+          iaIdentifier: q.item.iaIdentifier,
         },
         selectedChapters: q.selectedChapters,
         packagingMode: q.packagingMode,
@@ -365,12 +367,28 @@ class DownloadQueueService {
             ? parseInt(q.item.id.replace('cat-gut-', ''), 10)
             : findVerifiedGutenbergId(q.item?.title || ''));
 
+        const iaId =
+          q.item?.iaIdentifier ||
+          (q.item?.id?.startsWith('cat-ia-') ? q.item.id.replace('cat-ia-', '') : undefined);
+
         const restoredItem: CatalogItem = {
           ...q.item,
           gutenbergId: gutId || undefined,
+          iaIdentifier: iaId,
           createFile:
             catItem?.createFile ||
-            (gutId
+            (iaId
+              ? async onProgress => {
+                  onProgress?.('Localizando EPUB en Internet Archive...', 15);
+                  const epubUrl = q.item?.epubUrl || (await resolveInternetArchiveEpubUrl(iaId));
+                  onProgress?.('Descargando libro completo (EPUB)...', 45);
+                  const blob = await httpGetBlob(epubUrl, { timeoutMs: 45000 });
+                  if (!blob || blob.size < 4000) {
+                    throw new Error('Error al descargar EPUB de Internet Archive.');
+                  }
+                  return new File([blob], `${q.item.title}.epub`, { type: 'application/epub+zip' });
+                }
+              : gutId
               ? async onProgress => {
                   onProgress?.('Descargando libro íntegro (EPUB)...', 40);
                   const epubUrl =
@@ -612,11 +630,35 @@ class DownloadQueueService {
     // Native Android Background ForegroundService (survives closing the app!)
     if (isNativeBackgroundAvailable()) {
       const gutId = item.gutenbergId || findVerifiedGutenbergId(item.title);
-      const directEpubUrl =
+      const iaId =
+        item.iaIdentifier ||
+        (item.id.startsWith('cat-ia-') ? item.id.replace('cat-ia-', '') : undefined);
+
+      let directEpubUrl =
         item.epubUrl || (gutId ? `https://www.gutenberg.org/ebooks/${gutId}.epub3.images` : undefined);
       const fallbackEpubUrl = gutId
         ? `https://www.gutenberg.org/ebooks/${gutId}.epub.noimages`
         : undefined;
+
+      if (item.category === 'libros' && !directEpubUrl && iaId) {
+        try {
+          newItem.progressMessage = 'Localizando EPUB en Internet Archive...';
+          this.notify();
+          directEpubUrl = await resolveInternetArchiveEpubUrl(iaId);
+          item.epubUrl = directEpubUrl;
+        } catch (err: any) {
+          newItem.status = 'error';
+          newItem.error = err?.message || 'No hay archivo EPUB público disponible en Internet Archive.';
+          if (newItem.placeholderBookId) {
+            await deleteBook(newItem.placeholderBookId).catch(() => {});
+            newItem.placeholderBookId = undefined;
+            this.onLibraryRefreshNeeded?.();
+          }
+          this.saveToStorage();
+          this.notify();
+          return;
+        }
+      }
 
       if (item.category === 'libros' && directEpubUrl) {
         const started = await enqueueNativeJob({

@@ -20,6 +20,7 @@ export interface CatalogItem {
   sourceUrl?: string;
   epubUrl?: string;
   gutenbergId?: number;
+  iaIdentifier?: string;
   createFile?: (onProgress?: (msg: string, percent: number) => void) => Promise<File>;
 }
 

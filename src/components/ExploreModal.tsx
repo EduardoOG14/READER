@@ -7,26 +7,33 @@ import {
   Filter,
   Loader2,
   Download,
-  Globe,
   ArrowLeft,
   Layers,
   List,
+  BookOpen,
+  Flame,
+  Sparkles,
+  Heart,
+  Plus,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useBackHandler } from '../services/backButton';
 import { SPANISH_CATALOG, type CatalogItem } from '../services/catalogData';
 import { gutenbergService } from '../services/gutenbergService';
+import { internetArchiveService } from '../services/internetArchiveService';
 import { mergeAndDeduplicateCatalog, isBookOwned } from '../services/catalogDeduplication';
 import { downloadQueue, type QueueState } from '../services/downloadQueue';
 import { fetchOfficialCoverUrl, isMockCover } from '../services/coverFetcher';
 import {
-  ALL_PROVIDERS,
   getProvider,
   providerResultToCatalogItem,
   resolveChaptersForCatalogItem,
   searchAllProviders,
 } from '../services/providers/providerRegistry';
-import type { ProviderId } from '../services/providers/types';
+import {
+  browseMangaDexManhwas,
+  browseMangaDexRomance,
+} from '../services/providers/mangadexProvider';
 import type { ChapterInfo } from '../services/mangaUpdateService';
 import { CatalogCoverImage } from './CatalogCoverImage';
 import { EpisodeSelectorModal } from './EpisodeSelectorModal';
@@ -39,8 +46,7 @@ interface ExploreModalProps {
   onClose: () => void;
 }
 
-type CategoryFilter = 'todos' | 'libros' | 'manga' | 'manhwa' | 'romance';
-type SourceFilter = 'all' | ProviderId;
+type CategoryFilter = 'libros' | 'manga' | 'manhwa' | 'romance';
 type CatalogViewMode = '3d' | 'list';
 
 export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) => {
@@ -62,17 +68,18 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     } catch {}
   };
 
-  const [activeCategory, setActiveCategory] = useState<CategoryFilter>('todos');
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
+  const [activeCategory, setActiveCategory] = useState<CategoryFilter>('libros');
   const [filterQuery, setFilterQuery] = useState('');
   const [displayLimit, setDisplayLimit] = useState(PAGE_SIZE);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [queueState, setQueueState] = useState<QueueState>(downloadQueue.getState());
   const [isDownloadCenterOpen, setIsDownloadCenterOpen] = useState(false);
   const [selectedMangaForEpisodes, setSelectedMangaForEpisodes] = useState<CatalogItem | null>(null);
-  const [gutenbergBooks, setGutenbergBooks] = useState<CatalogItem[]>([]);
+  const [onlineBooks, setOnlineBooks] = useState<CatalogItem[]>([]);
   const [providerCatalog, setProviderCatalog] = useState<CatalogItem[]>([]);
   const [isOnlineSearching, setIsOnlineSearching] = useState(false);
+  const [isLoadingMoreRemote, setIsLoadingMoreRemote] = useState(false);
+  const [remotePageBatch, setRemotePageBatch] = useState(1);
   const [activeShelfIndex, setActiveShelfIndex] = useState(0);
   const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
   const [unavailableIds, setUnavailableIds] = useState<Set<string>>(new Set());
@@ -83,22 +90,26 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     return downloadQueue.subscribe(state => setQueueState(state));
   }, [refreshLibrary]);
 
-  // Load real downloadable books (Project Gutenberg) + live Spanish Manga/Manhwa providers when opening explore
+  // Load real downloadable books (Project Gutenberg + Internet Archive) + MangaDex + Olympus + M440 on open
   useEffect(() => {
     if (!isOpen) return;
-    if (gutenbergBooks.length === 0) {
+    if (onlineBooks.length === 0) {
       Promise.allSettled([
         gutenbergService.getTopSpanishBooks(1),
         gutenbergService.getTopSpanishBooks(2),
+        gutenbergService.getTopSpanishBooks(3),
+        gutenbergService.getTopSpanishBooks(4),
+        internetArchiveService.getSpanishArchiveBooks(1, 45),
+        internetArchiveService.getSpanishArchiveBooks(2, 45),
       ]).then(results => {
-        const merged: CatalogItem[] = [];
+        const merged = new Map<string, CatalogItem>();
         for (const r of results) {
           if (r.status === 'fulfilled' && r.value.books?.length) {
-            merged.push(...r.value.books);
+            r.value.books.forEach(b => merged.set(b.id, b));
           }
         }
-        if (merged.length > 0) {
-          setGutenbergBooks(merged);
+        if (merged.size > 0) {
+          setOnlineBooks(Array.from(merged.values()));
         }
       });
     }
@@ -106,55 +117,100 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     if (providerCatalog.length === 0) {
       Promise.allSettled([
         getProvider('mangadex').browsePopular(1, false),
+        browseMangaDexManhwas(1),
+        browseMangaDexRomance(1),
         getProvider('olympus').browsePopular(1, false),
+        getProvider('olympus').browsePopular(2, false),
+        getProvider('olympus').browsePopular(3, false),
         getProvider('m440').browsePopular(1, false),
       ]).then(results => {
-        const items: CatalogItem[] = [];
+        const map = new Map<string, CatalogItem>();
         for (const r of results) {
           if (r.status === 'fulfilled') {
-            items.push(...r.value.map(providerResultToCatalogItem));
+            r.value.map(providerResultToCatalogItem).forEach(item => {
+              if (!map.has(item.id)) map.set(item.id, item);
+            });
           }
         }
-        if (items.length > 0) {
+        if (map.size > 0) {
           setProviderCatalog(prev => {
-            const map = new Map<string, CatalogItem>();
-            prev.forEach(i => map.set(i.id, i));
-            items.forEach(i => map.set(i.id, i));
-            return Array.from(map.values());
+            const next = new Map<string, CatalogItem>();
+            prev.forEach(i => next.set(i.id, i));
+            map.forEach(i => next.set(i.id, i));
+            return Array.from(next.values());
           });
         }
       });
     }
   }, [isOpen]);
 
-  // Load specific provider popular list when user taps a source filter pill
-  const handleSourceFilterChange = async (nextSource: SourceFilter) => {
-    setSourceFilter(nextSource);
-    setDisplayLimit(PAGE_SIZE);
-    setActiveShelfIndex(0);
-    if (nextSource !== 'all') {
-      setIsOnlineSearching(true);
-      try {
-        const provider = getProvider(nextSource);
-        const popular = await provider.browsePopular(1, true);
-        if (popular.length > 0) {
-          const mapped = popular.map(providerResultToCatalogItem);
+  // Fetch additional pages across all backend sources seamlessly
+  const handleLoadMoreOnline = async () => {
+    if (isLoadingMoreRemote) return;
+    setIsLoadingMoreRemote(true);
+    const nextBatch = remotePageBatch + 1;
+    try {
+      if (activeCategory === 'libros') {
+        const gutBase = 4 + (nextBatch - 2) * 2;
+        const iaPage = 2 + (nextBatch - 1);
+        const results = await Promise.allSettled([
+          gutenbergService.getTopSpanishBooks(gutBase + 1),
+          gutenbergService.getTopSpanishBooks(gutBase + 2),
+          internetArchiveService.getSpanishArchiveBooks(iaPage, 45),
+        ]);
+        const added: CatalogItem[] = [];
+        for (const r of results) {
+          if (r.status === 'fulfilled' && r.value.books?.length) {
+            added.push(...r.value.books);
+          }
+        }
+        if (added.length > 0) {
+          setOnlineBooks(prev => {
+            const map = new Map<string, CatalogItem>();
+            prev.forEach(b => map.set(b.id, b));
+            added.forEach(b => map.set(b.id, b));
+            return Array.from(map.values());
+          });
+          showToast(`Se cargaron ${added.length} libros adicionales en español.`);
+        } else {
+          showToast('No se encontraron más libros adicionales por ahora.');
+        }
+      } else {
+        const olyPage = 3 + (nextBatch - 1);
+        const results = await Promise.allSettled([
+          getProvider('mangadex').browsePopular(nextBatch, false),
+          browseMangaDexManhwas(nextBatch),
+          browseMangaDexRomance(nextBatch),
+          getProvider('olympus').browsePopular(olyPage, false),
+          getProvider('olympus').browsePopular(olyPage + 1, false),
+        ]);
+        const added: CatalogItem[] = [];
+        for (const r of results) {
+          if (r.status === 'fulfilled') {
+            added.push(...r.value.map(providerResultToCatalogItem));
+          }
+        }
+        if (added.length > 0) {
           setProviderCatalog(prev => {
             const map = new Map<string, CatalogItem>();
             prev.forEach(i => map.set(i.id, i));
-            mapped.forEach(i => map.set(i.id, i));
+            added.forEach(i => {
+              if (!map.has(i.id)) map.set(i.id, i);
+            });
             return Array.from(map.values());
           });
+          showToast(`Se cargaron ${added.length} obras nuevas al catálogo.`);
+        } else {
+          showToast('Has llegado al final del catálogo disponible.');
         }
-      } catch (err: any) {
-        showToast(err?.message || `No se pudo cargar ${nextSource}.`);
-      } finally {
-        setIsOnlineSearching(false);
       }
+      setRemotePageBatch(nextBatch);
+    } finally {
+      setIsLoadingMoreRemote(false);
     }
   };
 
-  // Live online search across Gutenberg + Spanish Manga/Manhwa providers when typing >= 3 chars
+  // Live online search across Gutenberg, Internet Archive + Spanish Manga/Manhwa providers when typing >= 3 chars
   useEffect(() => {
     if (!isOpen || !filterQuery.trim() || filterQuery.trim().length < 3) return;
     const lang = settings.preferredLanguage || 'es';
@@ -163,28 +219,31 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
       try {
         const tasks: Promise<void>[] = [];
 
-        if (activeCategory === 'todos' || activeCategory === 'libros') {
+        if (activeCategory === 'libros') {
           tasks.push(
-            gutenbergService
-              .searchSpanishBooks(filterQuery)
-              .then(results => {
-                if (results && results.length > 0) {
-                  setGutenbergBooks(prev => {
-                    const map = new Map<string, CatalogItem>();
-                    prev.forEach(b => map.set(b.id, b));
-                    results.forEach(b => map.set(b.id, b));
-                    return Array.from(map.values());
-                  });
+            Promise.allSettled([
+              gutenbergService.searchSpanishBooks(filterQuery),
+              internetArchiveService.searchSpanishArchiveBooks(filterQuery, 30),
+            ]).then(results => {
+              const merged: CatalogItem[] = [];
+              for (const r of results) {
+                if (r.status === 'fulfilled' && r.value?.length) {
+                  merged.push(...r.value);
                 }
-              })
-              .catch(() => {})
+              }
+              if (merged.length > 0) {
+                setOnlineBooks(prev => {
+                  const map = new Map<string, CatalogItem>();
+                  prev.forEach(b => map.set(b.id, b));
+                  merged.forEach(b => map.set(b.id, b));
+                  return Array.from(map.values());
+                });
+              }
+            })
           );
-        }
-
-        if (activeCategory !== 'libros') {
-          const pFilter = sourceFilter === 'all' ? 'all' : sourceFilter;
+        } else {
           tasks.push(
-            searchAllProviders(filterQuery, { lang, providerFilter: pFilter, promptOnChallenge: false })
+            searchAllProviders(filterQuery, { lang, providerFilter: 'all', promptOnChallenge: false })
               .then(results => {
                 if (results && results.length > 0) {
                   const mapped = results.map(providerResultToCatalogItem);
@@ -207,7 +266,7 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     }, 450);
 
     return () => clearTimeout(timer);
-  }, [filterQuery, isOpen, activeCategory, sourceFilter, settings.preferredLanguage]);
+  }, [filterQuery, isOpen, activeCategory, settings.preferredLanguage]);
 
   // Android Back Button handler (Priority 110)
   useBackHandler(() => {
@@ -223,19 +282,13 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  // Full unified catalog (Verified Gutenberg EPUBs + Live Multi-source Manga/Manhwa providers only)
+  // Full unified catalog (Verified Gutenberg + Internet Archive EPUBs + Live Multi-source Manga/Manhwa providers)
   const fullCatalog = useMemo(() => {
-    const baseBooks = mergeAndDeduplicateCatalog(SPANISH_CATALOG, gutenbergBooks);
-    let combined: CatalogItem[];
-    if (sourceFilter !== 'all') {
-      combined = providerCatalog.filter(i => i.providerId === sourceFilter);
-    } else {
-      const seenIds = new Set(baseBooks.map(i => i.id));
-      const extras = providerCatalog.filter(i => !seenIds.has(i.id));
-      combined = [...baseBooks, ...extras];
-    }
-    return combined.filter(i => !unavailableIds.has(i.id));
-  }, [gutenbergBooks, providerCatalog, sourceFilter, unavailableIds]);
+    const baseBooks = mergeAndDeduplicateCatalog(SPANISH_CATALOG, onlineBooks);
+    const seenIds = new Set(baseBooks.map(i => i.id));
+    const extras = providerCatalog.filter(i => !seenIds.has(i.id));
+    return [...baseBooks, ...extras].filter(i => !unavailableIds.has(i.id));
+  }, [onlineBooks, providerCatalog, unavailableIds]);
 
   const getOwnedBook = useCallback(
     (item: CatalogItem): Book | undefined => {
@@ -246,7 +299,6 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
 
   const categoryCounts = useMemo(() => {
     return {
-      todos: fullCatalog.length,
       libros: fullCatalog.filter(i => i.category === 'libros').length,
       manga: fullCatalog.filter(i => i.category === 'manga').length,
       manhwa: fullCatalog.filter(i => i.category === 'manhwa').length,
@@ -256,7 +308,7 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
 
   const filteredCatalog = useMemo(() => {
     return fullCatalog.filter(item => {
-      if (activeCategory !== 'todos' && item.category !== activeCategory) {
+      if (item.category !== activeCategory) {
         return false;
       }
       if (!filterQuery.trim()) return true;
@@ -274,10 +326,8 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     return filteredCatalog.slice(0, displayLimit);
   }, [filteredCatalog, displayLimit]);
 
-  // Items for 3D Curved Shelf (sliced to 36 to keep arc crisp and responsive)
-  const shelfCatalogSlice = useMemo(() => {
-    return filteredCatalog.slice(0, 36);
-  }, [filteredCatalog]);
+  // All filtered items appear in 3D Curved Shelf without arbitrary cap
+  const shelfCatalogSlice = filteredCatalog;
 
   const getItemCover = useCallback(
     (item: CatalogItem): string | undefined => {
@@ -495,9 +545,23 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                   Español
                 </span>
               </div>
-              <p className="text-[11px] text-[#881337]/75 font-medium truncate">
-                {filteredCatalog.length} obras disponibles
-              </p>
+              <div className="flex items-center gap-2 text-[11px] text-[#881337]/75 font-medium truncate">
+                <span>{filteredCatalog.length} obras disponibles</span>
+                <button
+                  type="button"
+                  onClick={handleLoadMoreOnline}
+                  disabled={isLoadingMoreRemote}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100/80 hover:bg-rose-200/80 text-rose-700 font-bold text-[10px] cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
+                  title="Cargar más obras desde las fuentes en español"
+                >
+                  {isLoadingMoreRemote ? (
+                    <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-2.5 h-2.5 stroke-[2.5]" />
+                  )}
+                  <span>Más</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -883,24 +947,40 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                 })}
               </div>
 
-              {visibleItems.length < filteredCatalog.length && (
-                <div className="pt-2 pb-4 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+              {(visibleItems.length < filteredCatalog.length || !isLoadingMoreRemote) && (
+                <div className="pt-2 pb-4 flex flex-wrap items-center justify-center gap-2.5">
+                  {visibleItems.length < filteredCatalog.length && (
+                    <>
+                      <button
+                        onClick={() =>
+                          setDisplayLimit(prev => Math.min(prev + PAGE_SIZE, filteredCatalog.length))
+                        }
+                        className="w-full sm:w-auto px-6 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+                      >
+                        <span>
+                          Mostrar más (+
+                          {Math.min(PAGE_SIZE, filteredCatalog.length - visibleItems.length)})
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => setDisplayLimit(filteredCatalog.length)}
+                        className="text-xs font-semibold text-rose-600 hover:underline px-3 py-1.5 cursor-pointer"
+                      >
+                        Ver todas ({filteredCatalog.length})
+                      </button>
+                    </>
+                  )}
                   <button
-                    onClick={() =>
-                      setDisplayLimit(prev => Math.min(prev + PAGE_SIZE, filteredCatalog.length))
-                    }
-                    className="w-full sm:w-auto px-6 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+                    onClick={handleLoadMoreOnline}
+                    disabled={isLoadingMoreRemote}
+                    className="px-5 py-2.5 rounded-2xl bg-white/90 hover:bg-rose-100 text-rose-700 border border-rose-200/80 font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    <span>
-                      Cargar más obras (+
-                      {Math.min(PAGE_SIZE, filteredCatalog.length - visibleItems.length)})
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => setDisplayLimit(filteredCatalog.length)}
-                    className="text-xs font-semibold text-rose-600 hover:underline px-3 py-1.5 cursor-pointer"
-                  >
-                    Mostrar todas ({filteredCatalog.length})
+                    {isLoadingMoreRemote ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                    )}
+                    <span>Explorar más páginas online</span>
                   </button>
                 </div>
               )}
@@ -909,9 +989,9 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
         )}
       </div>
 
-      {/* Bottom Ergonomic Search & Filters Dock */}
+      {/* Bottom Ergonomic Search & 4-Column Category Dock */}
       <div className="shrink-0 bg-[#fff5f8]/95 backdrop-blur-xl border-t border-rose-200/80 px-3 sm:px-6 py-3 z-20">
-        <div className="max-w-6xl mx-auto space-y-2.5">
+        <div className="max-w-5xl mx-auto space-y-2.5">
           {/* Search Input */}
           <div className="relative">
             <Search className="w-4.5 h-4.5 text-rose-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -919,7 +999,7 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
               type="text"
               value={filterQuery}
               onChange={handleQueryChange}
-              placeholder="Buscar libro, manga, manhwa o autor..."
+              placeholder="Buscar libro, manga, manhwa, romance o autor..."
               className="w-full pl-11 pr-10 py-2.5 sm:py-3 text-sm bg-white/90 border border-rose-200/80 rounded-2xl outline-none text-[#4c0519] placeholder-rose-400/70 font-bold focus:ring-2 focus:ring-rose-400/30 transition-all"
             />
             {isOnlineSearching && (
@@ -942,52 +1022,44 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
             )}
           </div>
 
-          {/* Sources Strip */}
-          {activeCategory !== 'libros' && (
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar text-xs">
-              <span className="flex items-center gap-1 text-[#881337]/75 font-bold shrink-0 pr-1">
-                <Globe className="w-3.5 h-3.5" /> Fuentes:
-              </span>
-              {[
-                { id: 'all', label: 'Todas' },
-                ...ALL_PROVIDERS.map(p => ({ id: p.id, label: p.name })),
-              ].map(src => (
+          {/* 4-Column Non-Scrolling Category Filters: Libros | Mangas | Manhwas | Romance */}
+          <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5">
+            {(
+              [
+                { id: 'libros', label: 'Libros', count: categoryCounts.libros, Icon: BookOpen },
+                { id: 'manga', label: 'Mangas', count: categoryCounts.manga, Icon: Flame },
+                { id: 'manhwa', label: 'Manhwas', count: categoryCounts.manhwa, Icon: Sparkles },
+                { id: 'romance', label: 'Romance', count: categoryCounts.romance, Icon: Heart },
+              ] as const
+            ).map(({ id, label, count, Icon }) => {
+              const isActive = activeCategory === id;
+              return (
                 <button
-                  key={src.id}
-                  onClick={() => handleSourceFilterChange(src.id as SourceFilter)}
-                  className={`px-3 py-1.5 rounded-xl font-bold transition-all shrink-0 cursor-pointer border ${
-                    sourceFilter === src.id
-                      ? 'bg-rose-500 text-white border-transparent shadow-2xs'
-                      : 'bg-white/80 text-[#4c0519] border-rose-200/70 hover:bg-rose-50'
+                  key={id}
+                  type="button"
+                  onClick={() => handleCategoryChange(id)}
+                  className={`py-2 sm:py-2.5 px-1 sm:px-3 rounded-2xl transition-all cursor-pointer active:scale-96 border flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 min-w-0 ${
+                    isActive
+                      ? 'bg-rose-500 text-white border-transparent shadow-sm'
+                      : 'bg-white/90 text-[#881337] border-rose-200/80 hover:bg-rose-100/70'
                   }`}
                 >
-                  {src.label}
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'stroke-[2.5]' : 'stroke-[2]'}`} />
+                  <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-1 min-w-0 leading-tight">
+                    <span className="text-[11px] sm:text-xs font-black tracking-tight truncate">
+                      {label}
+                    </span>
+                    <span
+                      className={`text-[9.5px] sm:text-[10.5px] font-mono font-bold ${
+                        isActive ? 'opacity-90' : 'opacity-65'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </div>
                 </button>
-              ))}
-            </div>
-          )}
-
-          {/* Category Filter Tabs */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar text-xs sm:text-[13px]">
-            {[
-              { id: 'todos', label: `🌟 Todos (${categoryCounts.todos})` },
-              { id: 'libros', label: `📚 Libros (${categoryCounts.libros})` },
-              { id: 'manga', label: `⛩️ Mangas (${categoryCounts.manga})` },
-              { id: 'manhwa', label: `🇰🇷 Manhwas (${categoryCounts.manhwa})` },
-              { id: 'romance', label: `💖 Romance (${categoryCounts.romance})` },
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => handleCategoryChange(tab.id as CategoryFilter)}
-                className={`px-3.5 py-2 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
-                  activeCategory === tab.id
-                    ? 'bg-rose-500 text-white shadow-xs'
-                    : 'bg-white/80 text-[#881337] border border-rose-200/70 hover:bg-rose-100 font-bold'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

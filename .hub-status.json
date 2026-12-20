@@ -21,10 +21,10 @@
     { "title": "Estantería 3D curva opcional y sistema de 2 temas (Papel Editorial y Sakura Pastel)", "done": true }
   ],
   "latest_highlights": [
-    "Catálogo depurado: eliminados todos los rellenos de 9 páginas; solo obras completas verificadas desde fuentes reales (Gutenberg, MangaDex, Olympus, M440).",
-    "Descarga nativa en segundo plano Android (ForegroundService con stopWithTask=false) que continúa activa aunque el usuario cierre la app.",
-    "Opción B implementada: archivos bloqueados hasta completarse al 100%, con lectura progresiva capítulo por capítulo en series.",
-    "Alertas automáticas de nuevos episodios directamente sobre cada libro/serie y botón directo de descarga."
+    "Fuente Internet Archive añadida al catálogo de libros en español (solo EPUB públicos y descargables completos) junto con carga ampliada de Gutenberg (págs. 1–4), MangaDex (100 populares + Manhwas + Romance), Olympus (págs. 1–3) y M440 (hasta 120 tarjetas).",
+    "Eliminado el filtro 'Todos' y el selector visible de fuentes en el Catálogo para unificar resultados por categoría.",
+    "Nueva barra inferior de 4 columnas fijas sin desplazamiento horizontal para Libros, Mangas, Manhwas y Romance acorde a Papel Editorial y Sakura Pastel.",
+    "Eliminada la limitación de 36 obras en la vitrina 3D mediante ventana deslizante virtualizada (60 fps) tanto en Catálogo como en Biblioteca."
   ],
   "agents_involved": [
     "Antigravity"

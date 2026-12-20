@@ -142,6 +142,62 @@ async function fetchAllMangaDexFeed(
   return collected;
 }
 
+let cachedRomanceTagId: string | null = null;
+
+async function getRomanceTagId(): Promise<string | null> {
+  if (cachedRomanceTagId) return cachedRomanceTagId;
+  try {
+    const json = await httpGetJson(`${BASE_API}/manga/tag`, { timeoutMs: 10000 });
+    const list: any[] = json?.data || [];
+    const found = list.find(t => {
+      const en = String(t?.attributes?.name?.en || '').toLowerCase();
+      return en === 'romance';
+    });
+    if (found?.id) {
+      cachedRomanceTagId = found.id;
+      return found.id;
+    }
+  } catch {}
+  return null;
+}
+
+/**
+ * Fetches popular Spanish-translated Manhwas (KR/ZH) from MangaDex.
+ */
+export async function browseMangaDexManhwas(page = 1): Promise<ProviderMangaResult[]> {
+  const limit = 60;
+  const offset = Math.max(0, (page - 1) * limit);
+  const url =
+    `${BASE_API}/manga?availableTranslatedLanguage[]=es&availableTranslatedLanguage[]=es-la` +
+    `&originalLanguage[]=ko&originalLanguage[]=zh` +
+    `&order[followedCount]=desc&limit=${limit}&offset=${offset}` +
+    `&includes[]=cover_art&includes[]=author&contentRating[]=safe&contentRating[]=suggestive`;
+
+  const json = await httpGetJson(url, { timeoutMs: 15000 });
+  return (json?.data || []).map(mapMangaDexItem);
+}
+
+/**
+ * Fetches popular Spanish-translated Romance works from MangaDex using the dynamically resolved Romance tag.
+ */
+export async function browseMangaDexRomance(page = 1): Promise<ProviderMangaResult[]> {
+  const romanceId = await getRomanceTagId();
+  if (!romanceId) return [];
+  const limit = 60;
+  const offset = Math.max(0, (page - 1) * limit);
+  const url =
+    `${BASE_API}/manga?availableTranslatedLanguage[]=es&availableTranslatedLanguage[]=es-la` +
+    `&includedTags[]=${encodeURIComponent(romanceId)}` +
+    `&order[followedCount]=desc&limit=${limit}&offset=${offset}` +
+    `&includes[]=cover_art&includes[]=author&contentRating[]=safe&contentRating[]=suggestive`;
+
+  const json = await httpGetJson(url, { timeoutMs: 15000 });
+  return (json?.data || []).map((m: any) => {
+    const mapped = mapMangaDexItem(m);
+    return { ...mapped, category: 'romance' as const };
+  });
+}
+
 export const mangadexProvider: MangaProvider = {
   id: 'mangadex',
   name: 'MangaDex',
@@ -149,7 +205,7 @@ export const mangadexProvider: MangaProvider = {
   description: 'Base global con filtros estrictos en español y selección automática del mejor scan',
 
   async browsePopular(page = 1): Promise<ProviderMangaResult[]> {
-    const limit = 24;
+    const limit = 100;
     const offset = Math.max(0, (page - 1) * limit);
     const url =
       `${BASE_API}/manga?availableTranslatedLanguage[]=es&availableTranslatedLanguage[]=es-la` +
