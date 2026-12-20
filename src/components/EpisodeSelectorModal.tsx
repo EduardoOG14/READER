@@ -229,17 +229,17 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
   const providerObj = getProvider(resolvedProviderId);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5">
+    <div className="fixed above-bottom-nav z-50 flex items-end sm:items-center justify-center p-0 sm:p-5">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200"
+        className="absolute inset-0 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200"
         onClick={onClose}
       />
 
       {/* Modal Dialog */}
       <div
         style={modalStyle}
-        className="relative w-full max-w-xl bg-white dark:bg-[#18191c] border-t sm:border border-rose-200 dark:border-zinc-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl p-4 sm:p-5 z-10 animate-in slide-in-from-bottom sm:zoom-in-95 duration-200 text-[#4c0519] dark:text-[#f3f4f6] flex flex-col max-h-[92vh] pb-[max(env(safe-area-inset-bottom,16px),16px)]"
+        className="relative w-full max-w-xl bg-white dark:bg-[#18191c] border-t sm:border border-rose-200 dark:border-zinc-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl p-4 sm:p-5 z-10 animate-in slide-in-from-bottom sm:zoom-in-95 duration-200 text-[#4c0519] dark:text-[#f3f4f6] flex flex-col max-h-full sm:max-h-[92vh] pb-4"
       >
         {/* Native Pull / Drag Indicator */}
         <div

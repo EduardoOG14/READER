@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, BookOpen, Layers } from 'lucide-react';
+import { Play, BookOpen, Layers, SlidersHorizontal } from 'lucide-react';
 import type { Book } from '../types';
 
 export interface CoverOriginRect {
@@ -56,6 +56,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
   const tapeRefs = useRef<(HTMLDivElement | null)[]>([]);
   const coverFaceRefs = useRef<(HTMLDivElement | null)[]>([]);
   const playRingRef = useRef<HTMLButtonElement>(null);
+  const optionsRingRef = useRef<HTMLButtonElement>(null);
   const timelineDotRef = useRef<HTMLDivElement>(null);
   const titleMaskRef = useRef<HTMLDivElement>(null);
   const subMaskRef = useRef<HTMLDivElement>(null);
@@ -172,8 +173,8 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       const isPhone = W <= 767;
       if (compact) {
         H = isPhone
-          ? Math.max(150, Math.min(W * 0.44, CH * 0.62))
-          : Math.max(175, Math.min(CH * 0.64, W * 0.22));
+          ? Math.max(170, Math.min(W * 0.62, CH * 0.78))
+          : Math.max(210, Math.min(CH * 0.78, W * 0.28));
       } else {
         H = isPhone
           ? Math.max(175, Math.min(W * 0.56, CH * 0.44))
@@ -183,7 +184,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       d = (H * 474) / 900;
       gap = H * 0.035;
       U = isPhone ? H * 1.05 : H * 1.3;
-      cy = compact ? CH * 0.46 : CH * 0.41;
+      cy = compact ? CH * 0.48 : CH * 0.41;
 
       const steps = Math.ceil((3 * U) / 2) + 2;
       XS = new Float32Array(steps);
@@ -334,13 +335,21 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         }
       }
 
-      // Play ring positioning & scale
+      // Play & Options rings positioning & scale
+      const ringScale = smoothstep(Math.max(0, 1 - Math.abs(st.T - st.s) * 3));
+      const ringLeft = W / 2 - d / 2 - 6;
+      const playTop = cy + 0.36 * H;
       if (playRingRef.current) {
-        const ringScale = smoothstep(Math.max(0, 1 - Math.abs(st.T - st.s) * 3));
-        playRingRef.current.style.left = `${W / 2 - d / 2 - 6}px`;
-        playRingRef.current.style.top = `${cy + 0.36 * H}px`;
+        playRingRef.current.style.left = `${ringLeft}px`;
+        playRingRef.current.style.top = `${playTop}px`;
         playRingRef.current.style.transform = `translate(-50%, -50%) scale(${ringScale.toFixed(3)})`;
         playRingRef.current.style.pointerEvents = ringScale > 0.5 ? 'auto' : 'none';
+      }
+      if (optionsRingRef.current) {
+        optionsRingRef.current.style.left = `${ringLeft}px`;
+        optionsRingRef.current.style.top = `${playTop - 48}px`;
+        optionsRingRef.current.style.transform = `translate(-50%, -50%) scale(${ringScale.toFixed(3)})`;
+        optionsRingRef.current.style.pointerEvents = ringScale > 0.5 ? 'auto' : 'none';
       }
 
       // Timeline dot smooth glide
@@ -484,7 +493,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       onWheel={handleWheel}
       className={`relative w-full overflow-hidden select-none touch-pan-y ${
         compact
-          ? 'h-[265px] sm:h-[310px]'
+          ? 'h-full min-h-[240px]'
           : 'h-[calc(100vh-225px)] min-h-[430px] max-h-[680px]'
       }`}
     >
@@ -507,7 +516,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         aria-hidden="true"
         className="absolute left-1/2 -translate-x-1/2 pointer-events-none z-[2]"
         style={{
-          top: compact ? '72%' : '62%',
+          top: compact ? '78%' : '62%',
           width: 'min(94vw, 920px)',
           height: compact ? '68px' : '96px',
           background:
@@ -519,7 +528,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       <section
         className="absolute inset-x-0 z-10 pointer-events-auto"
         style={{
-          top: compact ? '46%' : '41%',
+          top: compact ? '48%' : '41%',
           height: '1px',
           perspective: '1400px',
           perspectiveOrigin: '50% 50%',
@@ -635,6 +644,38 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         </div>
       </section>
 
+      {/* Book Options Ring Button just above Play Ring (Cover, Synopsis, Details) */}
+      {onOpenDetail && activeItem.primaryBook && (
+        <button
+          ref={optionsRingRef}
+          type="button"
+          onClick={e => {
+            e.stopPropagation();
+            if (!activeItem.primaryBook) return;
+            const activeV = virtualSlots.find(slot => slot.realIdx === activeRealIdx);
+            const rect = activeV
+              ? coverFaceRefs.current[activeV.vIdx]?.getBoundingClientRect()
+              : undefined;
+            onOpenDetail(
+              activeItem.primaryBook,
+              rect
+                ? { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left }
+                : undefined
+            );
+          }}
+          className="absolute z-20 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer shadow-md transition-colors hover:scale-105"
+          style={{
+            border: '1.5px solid var(--cobalt)',
+            backgroundColor: 'rgba(236, 232, 224, 0.88)',
+            color: 'var(--cobalt)',
+          }}
+          title={`Opciones de ${activeItem.title} (portada, sinopsis y más)`}
+          aria-label={`Opciones de ${activeItem.title}`}
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+        </button>
+      )}
+
       {/* Play Ring Button on Active Cover Corner */}
       <button
         ref={playRingRef}
@@ -650,6 +691,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
           color: 'var(--cobalt)',
         }}
         title={`Abrir ${activeItem.title}`}
+        aria-label={`Leer ${activeItem.title}`}
       >
         <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
       </button>

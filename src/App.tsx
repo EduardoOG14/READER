@@ -14,7 +14,7 @@ import { ExploreModal } from './components/ExploreModal';
 import { DownloadCenterModal } from './components/DownloadCenterModal';
 import { BottomQuickMenuModal } from './components/BottomQuickMenuModal';
 import { BottomSearchSheet } from './components/BottomSearchSheet';
-import { MobileDock } from './components/MobileDock';
+import { MobileDock, type StaticNavSection } from './components/MobileDock';
 import { ReadingStatsModal } from './components/ReadingStatsModal';
 import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { ReaderContainer } from './components/Reader/ReaderContainer';
@@ -263,6 +263,47 @@ const LibraryView: React.FC = () => {
   const completedCount = books.filter(b => b.progress >= 100 || b.currentPage >= b.totalPages).length;
   const activeCategory = categories.find(c => c.id === selectedCategoryId);
 
+  const activeNavSection: StaticNavSection = isExploreOpen
+    ? 'explore'
+    : isDownloadCenterOpen
+    ? 'downloads'
+    : isSearchSheetOpen
+    ? 'search'
+    : isQuickMenuOpen || isSettingsOpen || isStatsOpen || isBackupOpen || isImportOpen || isCatManagerOpen
+    ? 'menu'
+    : 'library';
+
+  const navigateToSection = (section: StaticNavSection) => {
+    setSelectedBookForDetails(null);
+    setIsSettingsOpen(false);
+    setIsCatManagerOpen(false);
+    setIsImportOpen(false);
+    setIsStatsOpen(false);
+    setIsBackupOpen(false);
+    setIsQuickMenuOpen(false);
+    setIsSearchSheetOpen(false);
+    setIsExploreOpen(false);
+    setIsDownloadCenterOpen(false);
+
+    if (section === 'library') {
+      if (selectedSeriesName) {
+        setSelectedSeriesName(null);
+      }
+      const el = document.getElementById('library-scroll-container');
+      if (el) {
+        el.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } else if (section === 'search') {
+      setIsSearchSheetOpen(true);
+    } else if (section === 'explore') {
+      setIsExploreOpen(true);
+    } else if (section === 'downloads') {
+      setIsDownloadCenterOpen(true);
+    } else if (section === 'menu') {
+      setIsQuickMenuOpen(true);
+    }
+  };
+
   return (
     <div className="h-screen w-full flex flex-col overflow-hidden bg-[#fff0f5] text-[#4c0519] transition-colors duration-300">
       {/* Editorial SVG Paper Grain Overlay (Active only in Papel Editorial theme outside active reader) */}
@@ -303,7 +344,7 @@ const LibraryView: React.FC = () => {
       <LibraryFilterBar />
 
       {/* Scrollable Library Area with Pull-To-Refresh */}
-      <main className="flex-1 w-full overflow-hidden flex flex-col">
+      <main className="flex-1 w-full overflow-hidden flex flex-col pb-[var(--bottom-nav-offset)]">
         <PullToRefresh onRefresh={refreshLibrary} className="flex-1 w-full max-w-6xl mx-auto p-4 sm:p-6">
           {isLoading ? (
           <div className="h-72 flex flex-col items-center justify-center text-rose-300 dark:text-zinc-400 gap-3">
@@ -667,7 +708,7 @@ const LibraryView: React.FC = () => {
             )}
 
             {/* Permanent Bottom Signature: "By EduardoOG" (Only visible outside reader) */}
-            <footer className="w-full py-8 text-center select-none pb-28 md:pb-8">
+            <footer className="w-full py-6 text-center select-none pb-8">
               <p className="text-[11px] font-mono tracking-[0.25em] text-[#881337]/80 dark:text-zinc-400 opacity-60 hover:opacity-95 transition-opacity uppercase font-medium">
                 By EduardoOG
               </p>
@@ -677,13 +718,11 @@ const LibraryView: React.FC = () => {
         </PullToRefresh>
       </main>
 
-      {/* Floating Bottom Dock for Mobile */}
+      {/* Static Fixed Bottom Navigation Bar */}
       {!activeBook && (
         <MobileDock
-          onOpenQuickMenu={() => setIsQuickMenuOpen(true)}
-          onOpenSearch={() => setIsSearchSheetOpen(true)}
-          onOpenExplore={() => setIsExploreOpen(true)}
-          onOpenDownloadCenter={() => setIsDownloadCenterOpen(true)}
+          activeSection={activeNavSection}
+          onSelectSection={navigateToSection}
         />
       )}
 
@@ -756,8 +795,8 @@ const LibraryView: React.FC = () => {
       {/* Floating Download Queue Pill across Library */}
       {queueState.isProcessing && !activeBook && !isDownloadCenterOpen && (
         <div
-          onClick={() => setIsDownloadCenterOpen(true)}
-          className="fixed bottom-24 sm:bottom-6 right-4 sm:right-6 z-40 bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-rose-400/50 rounded-2xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 text-xs font-semibold cursor-pointer animate-in fade-in slide-in-from-bottom-3 max-w-sm"
+          onClick={() => navigateToSection('downloads')}
+          className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] right-4 sm:right-6 z-40 bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-rose-400/50 rounded-2xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 text-xs font-semibold cursor-pointer animate-in fade-in slide-in-from-bottom-3 max-w-sm"
         >
           <Loader2 className="w-4 h-4 animate-spin text-rose-400 shrink-0" />
           <div className="min-w-0 flex-1">
@@ -781,7 +820,7 @@ const LibraryView: React.FC = () => {
 
       {/* Global Floating Toast: Download Enqueued in background */}
       {downloadEnqueuedToast && !activeBook && !downloadCompleteToast && (
-        <div className="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
           <div className="bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-rose-400/50 rounded-2xl p-3 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
@@ -811,7 +850,7 @@ const LibraryView: React.FC = () => {
 
       {/* Global Floating Banner: Download Completed with [ Leer ahora ] */}
       {downloadCompleteToast && !activeBook && (
-        <div className="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
           <div className="bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-emerald-500/60 rounded-2xl p-3 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
@@ -848,7 +887,7 @@ const LibraryView: React.FC = () => {
 
       {/* Android Double-Back Exit Toast */}
       {showExitToast && (
-        <div className="fixed bottom-24 sm:bottom-12 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-200">
+        <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[90] pointer-events-none transition-all duration-200">
           <div className="bg-slate-900/95 dark:bg-[#18191c]/95 text-white dark:text-zinc-100 border border-rose-300/40 dark:border-zinc-600/40 rounded-full px-5 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-200">
             <span className="w-2 h-2 rounded-full bg-rose-500 dark:bg-zinc-400 animate-ping" />
             <span>Presiona atrás nuevamente para salir</span>

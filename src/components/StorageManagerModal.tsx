@@ -74,10 +74,10 @@ export const StorageManagerModal: React.FC<StorageManagerModalProps> = ({
   const sortedBySize = [...books].sort((a, b) => (b.fileSize || 0) - (a.fileSize || 0));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-5">
+    <div className="fixed above-bottom-nav z-50 flex items-center justify-center p-3.5 sm:p-5">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+        className="absolute inset-0 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
         onClick={onClose}
       />
 

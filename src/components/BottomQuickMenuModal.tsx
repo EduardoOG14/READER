@@ -72,17 +72,17 @@ export const BottomQuickMenuModal: React.FC<BottomQuickMenuModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end">
+    <div className="fixed above-bottom-nav z-50 flex flex-col justify-end">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200"
+        className="absolute inset-0 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200"
         onClick={onClose}
       />
 
       {/* Bottom Sheet Container */}
       <div
         style={modalStyle}
-        className="relative w-full max-w-lg mx-auto bg-white dark:bg-[#18191c] border-t border-rose-200/90 dark:border-zinc-800 rounded-t-[32px] shadow-2xl p-4 sm:p-6 z-10 animate-in slide-in-from-bottom duration-200 text-[#4c0519] dark:text-[#f3f4f6] max-h-[88vh] overflow-y-auto pb-[max(env(safe-area-inset-bottom,20px),20px)] space-y-4"
+        className="relative w-full max-w-lg mx-auto bg-white dark:bg-[#18191c] border-t border-rose-200/90 dark:border-zinc-800 rounded-t-[32px] shadow-2xl p-4 sm:p-6 z-10 animate-in slide-in-from-bottom duration-200 text-[#4c0519] dark:text-[#f3f4f6] max-h-full overflow-y-auto pb-5 space-y-4"
       >
         {/* Native Pull Handle (Swipe down to dismiss) */}
         <div

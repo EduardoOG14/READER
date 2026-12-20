@@ -415,13 +415,13 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/65 backdrop-blur-xs"
+      className="fixed above-bottom-nav z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/65 backdrop-blur-xs"
       onClick={handleAnimatedClose}
     >
       <div
         ref={sheetRef}
         style={modalStyle}
-        className="relative w-full max-w-xl bg-white dark:bg-[#18191c] border-t sm:border border-rose-200 dark:border-zinc-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col text-[#4c0519] dark:text-[#f3f4f6]"
+        className="relative w-full max-w-xl bg-white dark:bg-[#18191c] border-t sm:border border-rose-200 dark:border-zinc-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-full sm:max-h-[92vh] flex flex-col text-[#4c0519] dark:text-[#f3f4f6]"
         onClick={e => e.stopPropagation()}
       >
         {/* Hidden File Input for changing cover */}

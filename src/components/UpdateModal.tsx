@@ -165,10 +165,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed above-bottom-nav z-50 flex items-center justify-center p-4">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+        className="absolute inset-0 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
         onClick={() => {
           if (downloadStatus !== 'downloading') onClose();
         }}
