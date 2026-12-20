@@ -472,85 +472,6 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
             </button>
           </div>
         </div>
-
-        {/* Search, Categories & Source Filter Strip */}
-        <div className="max-w-6xl mx-auto pt-2.5 space-y-2">
-          <div className="relative">
-            <Search className="w-4 h-4 text-rose-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={filterQuery}
-              onChange={handleQueryChange}
-              placeholder="Buscar libro, manga, manhwa o autor..."
-              className="w-full pl-10 pr-9 py-2 text-xs bg-white/90 border border-rose-200/80 rounded-2xl outline-none text-[#4c0519] placeholder-rose-400/70 font-bold focus:ring-2 focus:ring-rose-400/30 transition-all"
-            />
-            {isOnlineSearching && (
-              <div className={`absolute ${filterQuery ? 'right-9' : 'right-3'} top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] text-rose-500 font-semibold pointer-events-none`}>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span className="hidden sm:inline">Buscando...</span>
-              </div>
-            )}
-            {filterQuery && (
-              <button
-                onClick={() => {
-                  setFilterQuery('');
-                  setDisplayLimit(PAGE_SIZE);
-                  setActiveShelfIndex(0);
-                }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-rose-400 hover:text-rose-600 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5 stroke-[2.5]" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
-            {[
-              { id: 'todos', label: `🌟 Todos (${categoryCounts.todos})` },
-              { id: 'libros', label: `📚 Libros (${categoryCounts.libros})` },
-              { id: 'manga', label: `⛩️ Mangas (${categoryCounts.manga})` },
-              { id: 'manhwa', label: `🇰🇷 Manhwas (${categoryCounts.manhwa})` },
-              { id: 'romance', label: `💖 Romance (${categoryCounts.romance})` },
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => handleCategoryChange(tab.id as CategoryFilter)}
-                className={`px-3 py-1 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
-                  activeCategory === tab.id
-                    ? 'bg-rose-500 text-white shadow-xs'
-                    : 'bg-white/80 text-[#881337] border border-rose-200/70 hover:bg-rose-100 font-bold'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          {activeCategory !== 'libros' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px]">
-              <span className="flex items-center gap-1 text-[#881337]/75 font-bold shrink-0 pr-1">
-                <Globe className="w-3 h-3" /> Fuentes:
-              </span>
-              {[
-                { id: 'all', label: 'Todas' },
-                { id: 'curated', label: 'Catálogo Base' },
-                ...ALL_PROVIDERS.map(p => ({ id: p.id, label: p.name })),
-              ].map(src => (
-                <button
-                  key={src.id}
-                  onClick={() => handleSourceFilterChange(src.id as SourceFilter)}
-                  className={`px-2.5 py-0.5 rounded-lg font-bold transition-all shrink-0 cursor-pointer border ${
-                    sourceFilter === src.id
-                      ? 'bg-rose-500 text-white border-transparent shadow-2xs'
-                      : 'bg-white/80 text-[#4c0519] border-rose-200/70 hover:bg-rose-50'
-                  }`}
-                >
-                  {src.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
       </header>
 
       {/* Main Full-Screen Content */}
@@ -866,6 +787,90 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
             </div>
           </div>
         )}
+      </div>
+
+      {/* Bottom Ergonomic Search & Filters Dock */}
+      <div className="shrink-0 bg-[#fff5f8]/95 backdrop-blur-xl border-t border-rose-200/80 px-3 sm:px-6 py-2 z-20">
+        <div className="max-w-6xl mx-auto space-y-1.5">
+          {/* Search Input */}
+          <div className="relative">
+            <Search className="w-4 h-4 text-rose-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={filterQuery}
+              onChange={handleQueryChange}
+              placeholder="Buscar libro, manga, manhwa o autor..."
+              className="w-full pl-10 pr-9 py-1.5 text-xs bg-white/90 border border-rose-200/80 rounded-2xl outline-none text-[#4c0519] placeholder-rose-400/70 font-bold focus:ring-2 focus:ring-rose-400/30 transition-all"
+            />
+            {isOnlineSearching && (
+              <div className={`absolute ${filterQuery ? 'right-9' : 'right-3'} top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] text-rose-500 font-semibold pointer-events-none`}>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span className="hidden sm:inline">Buscando...</span>
+              </div>
+            )}
+            {filterQuery && (
+              <button
+                onClick={() => {
+                  setFilterQuery('');
+                  setDisplayLimit(PAGE_SIZE);
+                  setActiveShelfIndex(0);
+                }}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-rose-400 hover:text-rose-600 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5 stroke-[2.5]" />
+              </button>
+            )}
+          </div>
+
+          {/* Sources Strip */}
+          {activeCategory !== 'libros' && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px]">
+              <span className="flex items-center gap-1 text-[#881337]/75 font-bold shrink-0 pr-1">
+                <Globe className="w-3 h-3" /> Fuentes:
+              </span>
+              {[
+                { id: 'all', label: 'Todas' },
+                { id: 'curated', label: 'Catálogo Base' },
+                ...ALL_PROVIDERS.map(p => ({ id: p.id, label: p.name })),
+              ].map(src => (
+                <button
+                  key={src.id}
+                  onClick={() => handleSourceFilterChange(src.id as SourceFilter)}
+                  className={`px-2.5 py-0.5 rounded-lg font-bold transition-all shrink-0 cursor-pointer border ${
+                    sourceFilter === src.id
+                      ? 'bg-rose-500 text-white border-transparent shadow-2xs'
+                      : 'bg-white/80 text-[#4c0519] border-rose-200/70 hover:bg-rose-50'
+                  }`}
+                >
+                  {src.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Category Filter Tabs */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
+            {[
+              { id: 'todos', label: `🌟 Todos (${categoryCounts.todos})` },
+              { id: 'libros', label: `📚 Libros (${categoryCounts.libros})` },
+              { id: 'manga', label: `⛩️ Mangas (${categoryCounts.manga})` },
+              { id: 'manhwa', label: `🇰🇷 Manhwas (${categoryCounts.manhwa})` },
+              { id: 'romance', label: `💖 Romance (${categoryCounts.romance})` },
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => handleCategoryChange(tab.id as CategoryFilter)}
+                className={`px-3 py-1 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
+                  activeCategory === tab.id
+                    ? 'bg-rose-500 text-white shadow-xs'
+                    : 'bg-white/80 text-[#881337] border border-rose-200/70 hover:bg-rose-100 font-bold'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Sub-modals */}

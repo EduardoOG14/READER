@@ -72,8 +72,10 @@
     background-color: #ECE8E0 !important;
   }
   html.editorial .bg-\[\#fff5f8\]\/50,
-  html.editorial .bg-\[\#fff5f8\]\/80 {
-    background-color: rgba(236, 232, 224, 0.92) !important;
+  html.editorial .bg-\[\#fff5f8\]\/80,
+  html.editorial .bg-\[\#fff5f8\]\/90,
+  html.editorial .bg-\[\#fff5f8\]\/95 {
+    background-color: rgba(236, 232, 224, 0.94) !important;
   }
   html.editorial .bg-white,
   html.editorial .bg-white\/60,

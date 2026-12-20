@@ -493,8 +493,8 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       onWheel={handleWheel}
       className={`relative w-full overflow-hidden select-none touch-pan-y ${
         compact
-          ? 'h-full min-h-[240px]'
-          : 'h-[calc(100vh-225px)] min-h-[430px] max-h-[680px]'
+          ? 'h-full min-h-[210px]'
+          : 'h-[calc(100vh-270px)] min-h-[340px] max-h-[660px]'
       }`}
     >
       {/* Background Halftone Kanji Columns */}

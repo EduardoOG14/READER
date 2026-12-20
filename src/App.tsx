@@ -337,14 +337,8 @@ const LibraryView: React.FC = () => {
         onOpenStats={() => setIsStatsOpen(true)}
       />
 
-      {/* Responsive Category Navigation Bar */}
-      <CategoryBar onOpenCategoryManager={() => setIsCatManagerOpen(true)} />
-
-      {/* Multi-Filter & Tags Interactive Bar */}
-      <LibraryFilterBar />
-
       {/* Scrollable Library Area with Pull-To-Refresh */}
-      <main className="flex-1 w-full overflow-hidden flex flex-col pb-[var(--bottom-nav-offset)]">
+      <main className="flex-1 min-h-0 w-full overflow-hidden flex flex-col">
         <PullToRefresh onRefresh={refreshLibrary} className="flex-1 w-full max-w-6xl mx-auto p-4 sm:p-6">
           {isLoading ? (
           <div className="h-72 flex flex-col items-center justify-center text-rose-300 dark:text-zinc-400 gap-3">
@@ -718,6 +712,12 @@ const LibraryView: React.FC = () => {
         </PullToRefresh>
       </main>
 
+      {/* Bottom Ergonomic Filters & Categories Dock (Above Static Navigation Bar) */}
+      <div className="shrink-0 w-full pb-[var(--bottom-nav-offset)] z-30">
+        <LibraryFilterBar />
+        <CategoryBar onOpenCategoryManager={() => setIsCatManagerOpen(true)} />
+      </div>
+
       {/* Static Fixed Bottom Navigation Bar */}
       {!activeBook && (
         <MobileDock
@@ -796,7 +796,7 @@ const LibraryView: React.FC = () => {
       {queueState.isProcessing && !activeBook && !isDownloadCenterOpen && (
         <div
           onClick={() => navigateToSection('downloads')}
-          className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] right-4 sm:right-6 z-40 bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-rose-400/50 rounded-2xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 text-xs font-semibold cursor-pointer animate-in fade-in slide-in-from-bottom-3 max-w-sm"
+          className="fixed bottom-[calc(160px+env(safe-area-inset-bottom,0px))] right-4 sm:right-6 z-40 bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-rose-400/50 rounded-2xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 text-xs font-semibold cursor-pointer animate-in fade-in slide-in-from-bottom-3 max-w-sm"
         >
           <Loader2 className="w-4 h-4 animate-spin text-rose-400 shrink-0" />
           <div className="min-w-0 flex-1">
@@ -820,7 +820,7 @@ const LibraryView: React.FC = () => {
 
       {/* Global Floating Toast: Download Enqueued in background */}
       {downloadEnqueuedToast && !activeBook && !downloadCompleteToast && (
-        <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-[calc(160px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
           <div className="bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-rose-400/50 rounded-2xl p-3 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
@@ -850,7 +850,7 @@ const LibraryView: React.FC = () => {
 
       {/* Global Floating Banner: Download Completed with [ Leer ahora ] */}
       {downloadCompleteToast && !activeBook && (
-        <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-[calc(160px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
           <div className="bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-emerald-500/60 rounded-2xl p-3 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
@@ -887,7 +887,7 @@ const LibraryView: React.FC = () => {
 
       {/* Android Double-Back Exit Toast */}
       {showExitToast && (
-        <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[90] pointer-events-none transition-all duration-200">
+        <div className="fixed bottom-[calc(160px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[90] pointer-events-none transition-all duration-200">
           <div className="bg-slate-900/95 dark:bg-[#18191c]/95 text-white dark:text-zinc-100 border border-rose-300/40 dark:border-zinc-600/40 rounded-full px-5 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-200">
             <span className="w-2 h-2 rounded-full bg-rose-500 dark:bg-zinc-400 animate-ping" />
             <span>Presiona atrás nuevamente para salir</span>

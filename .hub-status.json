@@ -21,7 +21,7 @@
     { "title": "Estantería 3D curva opcional y sistema de 2 temas (Papel Editorial y Sakura Pastel)", "done": true }
   ],
   "latest_highlights": [
-    "Barra de navegación inferior convertida en barra estática y fija global (Biblioteca, Buscar, Catálogo, Descargas, Menú) siempre visible por encima de los menús.",
+    "Filtros, categorías y buscador movidos a la parte inferior ergonómica (tanto en biblioteca como en el catálogo) estilizados al tema activo.",
     "Catálogo Online a pantalla completa dividido en vitrina 3D amplia (>=50% superior) y panel inferior con estado del libro, título, autor, sinopsis desplazable y botón de descarga.",
     "Estantería Curva 3D establecida como vista principal con botón directo de opciones (portada, sinopsis y detalles) justo encima del botón Play, y Lista simple como vista secundaria.",
     "Sistema estricto de 2 temas visuales: Papel Editorial (papel cálido #ECE8E0, tinta, azul cobalto #1F3FB0 y grano SVG) y Sakura Pastel, con mapeo exacto completo en búsqueda, botones, bordes y placeholders."
