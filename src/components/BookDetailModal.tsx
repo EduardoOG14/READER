@@ -28,6 +28,7 @@ import { useBackHandler } from '../services/backButton';
 import { useSwipeDownToClose } from '../hooks/useSwipeDownToClose';
 import { fetchOfficialCoverUrl } from '../services/coverFetcher';
 import { EpisodeSelectorModal } from './EpisodeSelectorModal';
+import { isPerfLiteActive } from '../services/devicePerformance';
 import {
   checkForNewEpisodes,
   downloadAndMergeNewEpisodes,
@@ -92,8 +93,9 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
 
   const handleAnimatedClose = useCallback(() => {
     const el = sheetRef.current;
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (el && originRect && !reduced) {
+    const skipHeavyAnim =
+      isPerfLiteActive() || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (el && originRect && !skipHeavyAnim) {
       const sheetBox = el.getBoundingClientRect();
       const top = Math.max(0, originRect.top - sheetBox.top);
       const left = Math.max(0, originRect.left - sheetBox.left);
@@ -127,10 +129,11 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
   useEffect(() => {
     if (!isOpen || !book) return;
 
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const skipHeavyAnim =
+      isPerfLiteActive() || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const el = sheetRef.current;
 
-    if (el && originRect && !reduced) {
+    if (el && originRect && !skipHeavyAnim) {
       const sheetBox = el.getBoundingClientRect();
       const top = Math.max(0, originRect.top - sheetBox.top);
       const left = Math.max(0, originRect.left - sheetBox.left);
@@ -146,9 +149,9 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
       );
     }
 
-    // Ink-bleed circles reveal
+    // Ink-bleed circles reveal (skipped on low-end phones to prevent CPU SVG filter freeze)
     let rafId = 0;
-    if (reduced) {
+    if (skipHeavyAnim) {
       blotRefs.current.forEach(c => c?.setAttribute('r', '450'));
     } else {
       blotRefs.current.forEach(c => c?.setAttribute('r', '0'));
@@ -475,43 +478,53 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({ book, isOpen, 
             <div className="flex flex-col items-center shrink-0">
               <div className="relative group w-24 sm:w-28 aspect-[3/4.2] rounded-2xl overflow-hidden bg-rose-100 dark:bg-zinc-800 shadow-md border border-rose-200/80 dark:border-zinc-700">
                 {coverUrl && !imgError ? (
-                  <svg
-                    viewBox="0 0 300 420"
-                    className="w-full h-full block"
-                    preserveAspectRatio="xMidYMid slice"
-                  >
-                    <defs>
-                      <filter id={inkFilterId} x="-25%" y="-25%" width="150%" height="150%">
-                        <feTurbulence type="fractalNoise" baseFrequency="0.015" numOctaves="3" seed="7" result="noise" />
-                        <feDisplacementMap in="SourceGraphic" in2="noise" scale="85" xChannelSelector="R" yChannelSelector="G" />
-                      </filter>
-                      <mask id={inkMaskId}>
-                        <rect width="300" height="420" fill="black" />
-                        <g filter={`url(#${inkFilterId})`}>
-                          {INK_BLOTS.map(([cx, cy], idx) => (
-                            <circle
-                              key={idx}
-                              ref={el => {
-                                blotRefs.current[idx] = el;
-                              }}
-                              cx={cx}
-                              cy={cy}
-                              r="0"
-                              fill="white"
-                            />
-                          ))}
-                        </g>
-                      </mask>
-                    </defs>
-                    <image
-                      href={coverUrl}
-                      width="300"
-                      height="420"
-                      preserveAspectRatio="xMidYMid slice"
-                      mask={`url(#${inkMaskId})`}
+                  isPerfLiteActive() ? (
+                    <img
+                      src={coverUrl}
+                      alt={title}
+                      className="w-full h-full object-cover"
+                      decoding="async"
                       onError={() => setImgError(true)}
                     />
-                  </svg>
+                  ) : (
+                    <svg
+                      viewBox="0 0 300 420"
+                      className="w-full h-full block"
+                      preserveAspectRatio="xMidYMid slice"
+                    >
+                      <defs>
+                        <filter id={inkFilterId} x="-25%" y="-25%" width="150%" height="150%">
+                          <feTurbulence type="fractalNoise" baseFrequency="0.015" numOctaves="3" seed="7" result="noise" />
+                          <feDisplacementMap in="SourceGraphic" in2="noise" scale="85" xChannelSelector="R" yChannelSelector="G" />
+                        </filter>
+                        <mask id={inkMaskId}>
+                          <rect width="300" height="420" fill="black" />
+                          <g filter={`url(#${inkFilterId})`}>
+                            {INK_BLOTS.map(([cx, cy], idx) => (
+                              <circle
+                                key={idx}
+                                ref={el => {
+                                  blotRefs.current[idx] = el;
+                                }}
+                                cx={cx}
+                                cy={cy}
+                                r="0"
+                                fill="white"
+                              />
+                            ))}
+                          </g>
+                        </mask>
+                      </defs>
+                      <image
+                        href={coverUrl}
+                        width="300"
+                        height="420"
+                        preserveAspectRatio="xMidYMid slice"
+                        mask={`url(#${inkMaskId})`}
+                        onError={() => setImgError(true)}
+                      />
+                    </svg>
+                  )
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center text-rose-300 dark:text-zinc-400">
                     <BookOpen className="w-8 h-8 mb-1" />

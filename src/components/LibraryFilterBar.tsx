@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Filter, Star, Tag, X, ChevronDown, ChevronUp, Check } from 'lucide-react';
+import { Filter, Star, Tag, X, ChevronDown, ChevronUp, Check, Search } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export const LibraryFilterBar: React.FC = () => {
   const {
+    searchQuery,
+    setSearchQuery,
     selectedTags,
     toggleTagFilter,
     filterRating,
@@ -155,8 +157,32 @@ export const LibraryFilterBar: React.FC = () => {
         </div>
       )}
 
+      {/* Search Input Directly Above Library Filters */}
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-2.5 pb-0.5">
+        <div className="relative">
+          <Search className="w-4 h-4 text-rose-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            placeholder="Buscar en mi biblioteca por título, autor o serie..."
+            className="w-full pl-10 pr-9 py-2 text-xs sm:text-sm bg-white/90 border border-rose-200/80 rounded-2xl outline-none text-[#4c0519] placeholder-rose-400/70 font-bold focus:ring-2 focus:ring-rose-400/30 transition-all"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-rose-400 hover:text-rose-600 cursor-pointer"
+              title="Limpiar búsqueda"
+            >
+              <X className="w-4 h-4 stroke-[2.4]" />
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Larger Thumb-Friendly Bottom Filter Pills */}
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={() => setIsExpanded(prev => !prev)}

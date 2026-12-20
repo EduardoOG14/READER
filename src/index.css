@@ -3,27 +3,28 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
-  /* Tema 1: Sakura Pastel (Por defecto cuando no está activo .editorial) */
+  /* Tema 1: Sakura Pastel Nocturno (Por defecto cuando no está activo .editorial) */
   :root {
-    --bg-main: #fff0f5;
-    --bg-card: #ffffff;
-    --bg-card-subtle: #ffe4ec;
-    --bg-glass: rgba(255, 240, 245, 0.92);
-    --border-theme: #fecdd9;
-    --border-subtle: #ffe4ec;
-    --text-primary: #4c0519;
-    --text-secondary: #881337;
-    --text-muted: #be123c;
-    --accent: #f43f6c;
-    --accent-hover: #e11d4d;
-    --accent-subtle: #ffe4ec;
+    color-scheme: dark;
+    --bg-main: #130D14;
+    --bg-card: #1C131F;
+    --bg-card-subtle: #261A2B;
+    --bg-glass: rgba(19, 13, 20, 0.94);
+    --border-theme: rgba(251, 113, 133, 0.24);
+    --border-subtle: rgba(251, 113, 133, 0.14);
+    --text-primary: #F7E8EF;
+    --text-secondary: #D4AFC0;
+    --text-muted: #B8869D;
+    --accent: #E11D48;
+    --accent-hover: #F43F6C;
+    --accent-subtle: rgba(244, 63, 108, 0.16);
 
-    --paper: #fff0f5;
-    --sheet: #ffffff;
-    --ink: #4c0519;
-    --muted: #881337;
-    --cobalt: #f43f6c;
-    --rule: rgba(136, 19, 55, 0.35);
+    --paper: #130D14;
+    --sheet: #1C131F;
+    --ink: #F7E8EF;
+    --muted: #D4AFC0;
+    --cobalt: #FB7185;
+    --rule: rgba(251, 113, 133, 0.38);
     --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
     --bottom-nav-offset: calc(64px + env(safe-area-inset-bottom, 0px));
   }
@@ -35,47 +36,178 @@
     bottom: var(--bottom-nav-offset);
   }
 
-  /* Tema 2: Papel Editorial (Warm Off-White Paper, Tinta & Cobalto) */
+  /* Tema 2: Papel Editorial Nocturno (Charcoal Night Paper, Marfil & Cobalto Luminoso) */
   html.editorial {
-    --bg-main: #ECE8E0;
-    --bg-card: #F3F0EA;
-    --bg-card-subtle: #E4DFD5;
-    --bg-glass: rgba(236, 232, 224, 0.94);
-    --border-theme: rgba(20, 20, 20, 0.16);
-    --border-subtle: rgba(20, 20, 20, 0.09);
-    --text-primary: #141414;
-    --text-secondary: #3f3d38;
-    --text-muted: #6D6A63;
-    --accent: #1F3FB0;
-    --accent-hover: #17308c;
-    --accent-subtle: rgba(31, 63, 176, 0.10);
+    color-scheme: dark;
+    --bg-main: #121419;
+    --bg-card: #1A1D24;
+    --bg-card-subtle: #232732;
+    --bg-glass: rgba(18, 20, 25, 0.95);
+    --border-theme: rgba(234, 230, 220, 0.15);
+    --border-subtle: rgba(234, 230, 220, 0.08);
+    --text-primary: #EAE6DC;
+    --text-secondary: #C5BFB3;
+    --text-muted: #969084;
+    --accent: #3B62E0;
+    --accent-hover: #4D73F0;
+    --accent-subtle: rgba(107, 142, 254, 0.14);
 
-    --paper: #ECE8E0;
-    --sheet: #F3F0EA;
-    --ink: #141414;
-    --muted: #6D6A63;
-    --cobalt: #1F3FB0;
-    --rule: rgba(20, 20, 20, 0.9);
+    --paper: #121419;
+    --sheet: #1A1D24;
+    --ink: #EAE6DC;
+    --muted: #969084;
+    --cobalt: #6B8EFE;
+    --rule: rgba(234, 230, 220, 0.36);
   }
 
-  /* Mapeo limpio de superficies Sakura -> Papel Editorial sin afectar el visor oscuro del lector */
+  /* Mapeo global nocturno para Tema 1 (Sakura Nocturno) - Cero superficies blancas */
+  html:not(.editorial) .bg-\[\#fff0f5\],
+  html:not(.editorial) .bg-\[\#fff0f5\]\/90,
+  html:not(.editorial) .bg-\[\#fff0f5\]\/95 {
+    background-color: #130D14 !important;
+  }
+  html:not(.editorial) .bg-\[\#fff5f8\]\/50,
+  html:not(.editorial) .bg-\[\#fff5f8\]\/80,
+  html:not(.editorial) .bg-\[\#fff5f8\]\/90,
+  html:not(.editorial) .bg-\[\#fff5f8\]\/95 {
+    background-color: rgba(28, 19, 31, 0.95) !important;
+  }
+  html:not(.editorial) .bg-white,
+  html:not(.editorial) .bg-white\/60,
+  html:not(.editorial) .bg-white\/70,
+  html:not(.editorial) .bg-white\/80,
+  html:not(.editorial) .bg-white\/85,
+  html:not(.editorial) .bg-white\/90,
+  html:not(.editorial) .bg-white\/95 {
+    background-color: #1C131F !important;
+  }
+  html:not(.editorial) .bg-slate-50,
+  html:not(.editorial) .bg-slate-50\/60,
+  html:not(.editorial) .bg-slate-100,
+  html:not(.editorial) .bg-rose-50,
+  html:not(.editorial) .bg-rose-50\/40,
+  html:not(.editorial) .bg-rose-50\/50,
+  html:not(.editorial) .bg-rose-50\/60,
+  html:not(.editorial) .bg-rose-50\/70,
+  html:not(.editorial) .bg-rose-50\/80,
+  html:not(.editorial) .bg-rose-100,
+  html:not(.editorial) .bg-rose-100\/50,
+  html:not(.editorial) .bg-rose-100\/60,
+  html:not(.editorial) .bg-rose-100\/70,
+  html:not(.editorial) .bg-rose-100\/80,
+  html:not(.editorial) .bg-pink-50,
+  html:not(.editorial) .bg-pink-100,
+  html:not(.editorial) .bg-\[\#ffe4ec\] {
+    background-color: #261A2B !important;
+  }
+  html:not(.editorial) .bg-rose-200,
+  html:not(.editorial) .bg-rose-200\/50,
+  html:not(.editorial) .bg-rose-200\/60,
+  html:not(.editorial) .bg-rose-200\/70,
+  html:not(.editorial) .bg-rose-200\/80,
+  html:not(.editorial) .bg-rose-300\/80,
+  html:not(.editorial) .bg-slate-200,
+  html:not(.editorial) .bg-slate-300 {
+    background-color: #36233D !important;
+  }
+  html:not(.editorial) .from-\[\#fff5f8\]\/40 {
+    --tw-gradient-from: rgba(28, 19, 31, 0.45) !important;
+  }
+  html:not(.editorial) .to-white {
+    --tw-gradient-to: #1C131F !important;
+  }
+  html:not(.editorial) .hover\:bg-\[\#ffe4ec\]:hover,
+  html:not(.editorial) .hover\:bg-rose-50:hover,
+  html:not(.editorial) .hover\:bg-rose-50\/50:hover,
+  html:not(.editorial) .hover\:bg-rose-100:hover,
+  html:not(.editorial) .hover\:bg-rose-100\/50:hover,
+  html:not(.editorial) .hover\:bg-rose-100\/60:hover,
+  html:not(.editorial) .hover\:bg-rose-100\/70:hover,
+  html:not(.editorial) .hover\:bg-rose-100\/80:hover,
+  html:not(.editorial) .hover\:bg-rose-200:hover,
+  html:not(.editorial) .hover\:bg-rose-200\/80:hover,
+  html:not(.editorial) .hover\:bg-slate-100:hover {
+    background-color: #322138 !important;
+  }
+  html:not(.editorial) .border-rose-100,
+  html:not(.editorial) .border-rose-100\/60,
+  html:not(.editorial) .border-rose-100\/80,
+  html:not(.editorial) .border-rose-200,
+  html:not(.editorial) .border-rose-200\/40,
+  html:not(.editorial) .border-rose-200\/50,
+  html:not(.editorial) .border-rose-200\/60,
+  html:not(.editorial) .border-rose-200\/70,
+  html:not(.editorial) .border-rose-200\/80,
+  html:not(.editorial) .border-rose-200\/90,
+  html:not(.editorial) .border-rose-300,
+  html:not(.editorial) .border-rose-300\/40,
+  html:not(.editorial) .border-rose-300\/80,
+  html:not(.editorial) .border-pink-200\/80,
+  html:not(.editorial) .border-pink-300,
+  html:not(.editorial) .border-slate-100,
+  html:not(.editorial) .border-slate-200,
+  html:not(.editorial) .border-slate-200\/80,
+  html:not(.editorial) .border-\[\#fecdd9\],
+  html:not(.editorial) .border-\[\#fecdd9\]\/60,
+  html:not(.editorial) .border-\[\#fecdd9\]\/70,
+  html:not(.editorial) .border-\[\#fda4bb\] {
+    border-color: rgba(251, 113, 133, 0.22) !important;
+  }
+  html:not(.editorial) .text-\[\#4c0519\],
+  html:not(.editorial) .text-\[\#4c0519\]\/90,
+  html:not(.editorial) .text-pink-950,
+  html:not(.editorial) .text-slate-900,
+  html:not(.editorial) .text-slate-800 {
+    color: #F7E8EF !important;
+  }
+  html:not(.editorial) .hover\:text-\[\#4c0519\]:hover {
+    color: #FFFFFF !important;
+  }
+  html:not(.editorial) .text-\[\#881337\],
+  html:not(.editorial) .text-\[\#881337\]\/70,
+  html:not(.editorial) .text-\[\#881337\]\/75,
+  html:not(.editorial) .text-\[\#881337\]\/80,
+  html:not(.editorial) .text-\[\#881337\]\/90,
+  html:not(.editorial) .text-\[\#9f1239\],
+  html:not(.editorial) .text-slate-700,
+  html:not(.editorial) .text-slate-600,
+  html:not(.editorial) .text-slate-500 {
+    color: #D4AFC0 !important;
+  }
+  html:not(.editorial) .text-rose-500,
+  html:not(.editorial) .text-rose-600,
+  html:not(.editorial) .text-rose-700,
+  html:not(.editorial) .text-rose-800,
+  html:not(.editorial) .text-rose-800\/60,
+  html:not(.editorial) .text-rose-900,
+  html:not(.editorial) .text-rose-900\/60,
+  html:not(.editorial) .text-rose-900\/70,
+  html:not(.editorial) .text-rose-900\/80 {
+    color: #FB7185 !important;
+  }
+  html:not(.editorial) .placeholder-rose-300::placeholder,
+  html:not(.editorial) .placeholder-rose-400\/70::placeholder {
+    color: rgba(212, 175, 192, 0.55) !important;
+  }
+
+  /* Mapeo global nocturno para Tema 2 (Papel Editorial Nocturno) sin afectar visor activo */
   html.editorial body,
   html.editorial #root {
     font-family: "Inter Tight", "Noto Sans JP", system-ui, -apple-system, sans-serif;
-    background-color: #ECE8E0;
-    color: #141414;
+    background-color: #121419;
+    color: #EAE6DC;
   }
 
   html.editorial .bg-\[\#fff0f5\],
   html.editorial .bg-\[\#fff0f5\]\/90,
   html.editorial .bg-\[\#fff0f5\]\/95 {
-    background-color: #ECE8E0 !important;
+    background-color: #121419 !important;
   }
   html.editorial .bg-\[\#fff5f8\]\/50,
   html.editorial .bg-\[\#fff5f8\]\/80,
   html.editorial .bg-\[\#fff5f8\]\/90,
   html.editorial .bg-\[\#fff5f8\]\/95 {
-    background-color: rgba(236, 232, 224, 0.94) !important;
+    background-color: rgba(26, 29, 36, 0.95) !important;
   }
   html.editorial .bg-white,
   html.editorial .bg-white\/60,
@@ -84,8 +216,11 @@
   html.editorial .bg-white\/85,
   html.editorial .bg-white\/90,
   html.editorial .bg-white\/95 {
-    background-color: #F3F0EA !important;
+    background-color: #1A1D24 !important;
   }
+  html.editorial .bg-slate-50,
+  html.editorial .bg-slate-50\/60,
+  html.editorial .bg-slate-100,
   html.editorial .bg-rose-50,
   html.editorial .bg-rose-50\/40,
   html.editorial .bg-rose-50\/50,
@@ -97,40 +232,47 @@
   html.editorial .bg-rose-100\/60,
   html.editorial .bg-rose-100\/70,
   html.editorial .bg-rose-100\/80,
+  html.editorial .bg-pink-50,
+  html.editorial .bg-pink-100,
   html.editorial .bg-\[\#ffe4ec\] {
-    background-color: #E5E0D5 !important;
+    background-color: #232732 !important;
   }
   html.editorial .bg-rose-200,
   html.editorial .bg-rose-200\/50,
   html.editorial .bg-rose-200\/60,
   html.editorial .bg-rose-200\/70,
   html.editorial .bg-rose-200\/80,
-  html.editorial .bg-rose-300\/80 {
-    background-color: #D6D0C4 !important;
+  html.editorial .bg-rose-300\/80,
+  html.editorial .bg-slate-200,
+  html.editorial .bg-slate-300 {
+    background-color: #2D3240 !important;
   }
   html.editorial .bg-rose-400 {
-    background-color: #1F3FB0 !important;
-    color: #F3F0EA !important;
+    background-color: #3B62E0 !important;
+    color: #F4F1EA !important;
   }
   html.editorial .bg-rose-500\/10,
   html.editorial .bg-rose-500\/15,
   html.editorial .bg-rose-500\/20,
   html.editorial .from-rose-500\/10,
   html.editorial .from-rose-500\/15 {
-    background-color: rgba(31, 63, 176, 0.10) !important;
+    background-color: rgba(107, 142, 254, 0.14) !important;
     background-image: none !important;
   }
   html.editorial .from-\[\#fff5f8\]\/40 {
-    --tw-gradient-from: rgba(236, 232, 224, 0.45) !important;
+    --tw-gradient-from: rgba(26, 29, 36, 0.45) !important;
+  }
+  html.editorial .to-white {
+    --tw-gradient-to: #1A1D24 !important;
   }
   html.editorial .bg-rose-500,
   html.editorial .bg-rose-600,
   html.editorial .from-rose-500 {
-    background-color: #1F3FB0 !important;
+    background-color: #3B62E0 !important;
     background-image: none !important;
-    --tw-gradient-from: #1F3FB0 !important;
-    --tw-gradient-to: #1F3FB0 !important;
-    color: #F3F0EA !important;
+    --tw-gradient-from: #3B62E0 !important;
+    --tw-gradient-to: #3B62E0 !important;
+    color: #F5F2EB !important;
   }
   html.editorial .hover\:bg-\[\#ffe4ec\]:hover,
   html.editorial .hover\:bg-rose-50:hover,
@@ -141,20 +283,21 @@
   html.editorial .hover\:bg-rose-100\/70:hover,
   html.editorial .hover\:bg-rose-100\/80:hover,
   html.editorial .hover\:bg-rose-200:hover,
-  html.editorial .hover\:bg-rose-200\/80:hover {
-    background-color: #DCD6CA !important;
+  html.editorial .hover\:bg-rose-200\/80:hover,
+  html.editorial .hover\:bg-slate-100:hover {
+    background-color: #2C313E !important;
   }
   html.editorial .hover\:bg-rose-400:hover {
-    background-color: rgba(31, 63, 176, 0.45) !important;
+    background-color: rgba(107, 142, 254, 0.35) !important;
   }
   html.editorial .hover\:bg-rose-500\/25:hover {
-    background-color: rgba(31, 63, 176, 0.20) !important;
+    background-color: rgba(107, 142, 254, 0.22) !important;
   }
   html.editorial .hover\:bg-rose-600:hover,
   html.editorial .hover\:bg-rose-500:hover,
   html.editorial .hover\:from-rose-600:hover,
   html.editorial .hover\:to-pink-600:hover {
-    background-color: #17308c !important;
+    background-color: #4D73F0 !important;
     background-image: none !important;
   }
   html.editorial .border-rose-100,
@@ -171,11 +314,15 @@
   html.editorial .border-rose-300\/40,
   html.editorial .border-rose-300\/80,
   html.editorial .border-pink-200\/80,
+  html.editorial .border-pink-300,
+  html.editorial .border-slate-100,
+  html.editorial .border-slate-200,
+  html.editorial .border-slate-200\/80,
   html.editorial .border-\[\#fecdd9\],
   html.editorial .border-\[\#fecdd9\]\/60,
   html.editorial .border-\[\#fecdd9\]\/70,
   html.editorial .border-\[\#fda4bb\] {
-    border-color: rgba(20, 20, 20, 0.16) !important;
+    border-color: rgba(234, 230, 220, 0.14) !important;
   }
   html.editorial .border-rose-400,
   html.editorial .border-rose-400\/40,
@@ -186,36 +333,41 @@
   html.editorial .border-rose-500\/30,
   html.editorial .border-rose-500\/40,
   html.editorial .border-rose-600 {
-    border-color: rgba(31, 63, 176, 0.50) !important;
+    border-color: rgba(107, 142, 254, 0.55) !important;
   }
   html.editorial .border-t-rose-500 {
-    border-top-color: #1F3FB0 !important;
+    border-top-color: #6B8EFE !important;
   }
   html.editorial .hover\:border-rose-300:hover,
   html.editorial .hover\:border-rose-400:hover,
   html.editorial .hover\:border-rose-400\/60:hover {
-    border-color: #1F3FB0 !important;
+    border-color: #6B8EFE !important;
   }
   html.editorial .text-\[\#4c0519\],
   html.editorial .text-\[\#4c0519\]\/90,
-  html.editorial .text-pink-950 {
-    color: #141414 !important;
+  html.editorial .text-pink-950,
+  html.editorial .text-slate-900,
+  html.editorial .text-slate-800 {
+    color: #EAE6DC !important;
   }
   html.editorial .hover\:text-\[\#4c0519\]:hover {
-    color: #141414 !important;
+    color: #FFFFFF !important;
   }
   html.editorial .text-\[\#881337\],
   html.editorial .text-\[\#881337\]\/70,
   html.editorial .text-\[\#881337\]\/75,
   html.editorial .text-\[\#881337\]\/80,
   html.editorial .text-\[\#881337\]\/90,
-  html.editorial .text-\[\#9f1239\] {
-    color: #6D6A63 !important;
+  html.editorial .text-\[\#9f1239\],
+  html.editorial .text-slate-700,
+  html.editorial .text-slate-600,
+  html.editorial .text-slate-500 {
+    color: #B4AEA2 !important;
   }
   html.editorial .text-rose-300,
   html.editorial .text-rose-400,
   html.editorial .text-rose-400\/80 {
-    color: rgba(31, 63, 176, 0.72) !important;
+    color: rgba(107, 142, 254, 0.85) !important;
   }
   html.editorial .text-rose-500,
   html.editorial .text-rose-600,
@@ -226,18 +378,18 @@
   html.editorial .text-rose-900\/60,
   html.editorial .text-rose-900\/70,
   html.editorial .text-rose-900\/80 {
-    color: #1F3FB0 !important;
+    color: #6B8EFE !important;
   }
   html.editorial .hover\:text-rose-500:hover,
   html.editorial .hover\:text-rose-600:hover,
   html.editorial .hover\:text-rose-700:hover,
   html.editorial .group:hover .group-hover\:text-rose-500,
   html.editorial .group:hover .group-hover\:text-rose-600 {
-    color: #1F3FB0 !important;
+    color: #8EA8FF !important;
   }
   html.editorial .placeholder-rose-300::placeholder,
   html.editorial .placeholder-rose-400\/70::placeholder {
-    color: rgba(109, 106, 99, 0.78) !important;
+    color: rgba(180, 174, 162, 0.58) !important;
   }
   html.editorial .ring-rose-400,
   html.editorial .ring-rose-400\/20,
@@ -246,21 +398,27 @@
   html.editorial .focus\:ring-rose-400:focus,
   html.editorial .focus\:ring-rose-400\/30:focus,
   html.editorial .focus\:ring-rose-400\/40:focus {
-    --tw-ring-color: rgba(31, 63, 176, 0.35) !important;
+    --tw-ring-color: rgba(107, 142, 254, 0.40) !important;
   }
   html.editorial .focus\:outline-rose-400:focus {
-    outline-color: #1F3FB0 !important;
+    outline-color: #6B8EFE !important;
   }
   html.editorial .shadow-rose-500\/20,
   html.editorial .shadow-rose-500\/25,
   html.editorial .shadow-rose-500\/30,
   html.editorial .shadow-rose-900\/5,
   html.editorial .shadow-pink-100\/50 {
-    --tw-shadow-color: rgba(31, 63, 176, 0.16) !important;
+    --tw-shadow-color: rgba(0, 0, 0, 0.45) !important;
   }
   html.editorial .accent-rose-500 {
-    accent-color: #1F3FB0 !important;
+    accent-color: #6B8EFE !important;
   }
+
+  /* Contraste legible nocturno para etiquetas de estado (verde, cielo, ámbar, cian) en ambos temas */
+  .text-emerald-700 { color: #6ee7b7 !important; }
+  .text-sky-700 { color: #7dd3fc !important; }
+  .text-amber-700 { color: #fcd34d !important; }
+  .text-cyan-700 { color: #67e8f9 !important; }
 
   /* Reading Eye-Care Filters */
   .filter-sepia {
@@ -363,8 +521,8 @@ html.editorial ::-webkit-scrollbar-thumb {
   letter-spacing: 0.02em;
   color: transparent;
   background-image:
-    radial-gradient(circle at 50% 50%, rgba(64, 82, 138, 0.48) 0 36%, transparent 40%),
-    linear-gradient(rgba(110, 122, 160, 0.22), rgba(110, 122, 160, 0.22));
+    radial-gradient(circle at 50% 50%, rgba(107, 142, 254, 0.28) 0 36%, transparent 40%),
+    linear-gradient(rgba(107, 142, 254, 0.10), rgba(107, 142, 254, 0.10));
   background-size: 3px 3px, 100% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -372,13 +530,31 @@ html.editorial ::-webkit-scrollbar-thumb {
 
 html:not(.editorial) .shelf-halftone-kanji {
   background-image:
-    radial-gradient(circle at 50% 50%, rgba(244, 63, 108, 0.38) 0 36%, transparent 40%),
-    linear-gradient(rgba(244, 63, 108, 0.14), rgba(244, 63, 108, 0.14));
+    radial-gradient(circle at 50% 50%, rgba(251, 113, 133, 0.26) 0 36%, transparent 40%),
+    linear-gradient(rgba(251, 113, 133, 0.09), rgba(251, 113, 133, 0.09));
 }
 
 .shelf-face {
   backface-visibility: hidden;
   border-radius: 2px;
+}
+
+.shelf-sp {
+  width: var(--shelf-ws, 44px);
+  height: var(--shelf-h, 240px);
+  top: calc(var(--shelf-h, 240px) * -0.5);
+  left: calc(var(--shelf-ws, 44px) * -0.5);
+  transform: translateZ(calc(var(--shelf-d, 136px) * 0.5));
+  box-shadow: inset 0 0 12px rgba(20, 16, 10, 0.08);
+}
+
+.shelf-cv {
+  width: var(--shelf-d, 136px);
+  height: var(--shelf-h, 240px);
+  top: calc(var(--shelf-h, 240px) * -0.5);
+  left: calc(var(--shelf-d, 136px) * -0.5);
+  transform: rotateY(90deg) translateZ(calc(var(--shelf-ws, 44px) * 0.5));
+  box-shadow: 0 34px 60px -30px rgba(20, 16, 10, 0.6);
 }
 
 .shelf-face::after {
@@ -389,6 +565,60 @@ html:not(.editorial) .shelf-halftone-kanji {
   opacity: var(--shade, 0);
   pointer-events: none;
   border-radius: inherit;
+}
+
+/* Automatic & Manual Low-End Performance Mode (eliminates WebView GPU/CPU bottlenecks) */
+html.perf-lite .backdrop-blur-xs,
+html.perf-lite .backdrop-blur-sm,
+html.perf-lite .backdrop-blur-md,
+html.perf-lite .backdrop-blur-lg,
+html.perf-lite .backdrop-blur-xl,
+html.perf-lite [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.perf-lite .shelf-sp {
+  box-shadow: none !important;
+}
+
+html.perf-lite .shelf-cv {
+  box-shadow: 0 6px 12px rgba(20, 16, 10, 0.22) !important;
+}
+
+html.perf-lite .shelf-face::after {
+  display: none !important;
+}
+
+html.perf-lite .shelf-halftone-kanji {
+  background-image: none !important;
+  -webkit-background-clip: initial !important;
+  background-clip: initial !important;
+  color: rgba(64, 82, 138, 0.18) !important;
+}
+
+html.perf-lite:not(.editorial) .shelf-halftone-kanji {
+  color: rgba(244, 63, 108, 0.14) !important;
+}
+
+html.perf-lite .editorial-paper-grain {
+  display: none !important;
+}
+
+html.perf-lite *,
+html.perf-lite *::before,
+html.perf-lite *::after {
+  transition-duration: 90ms !important;
+  animation-duration: 120ms !important;
+}
+
+@media (pointer: coarse) and (max-width: 900px) {
+  .editorial-paper-grain {
+    display: none !important;
+  }
+  .shelf-cv {
+    box-shadow: 0 12px 24px -10px rgba(20, 16, 10, 0.35);
+  }
 }
 
 /* Page Turn Realistic 3D Curl and Slide Animations */

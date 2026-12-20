@@ -64,6 +64,8 @@ export type PageTransitionStyle = 'curl' | 'slide' | 'instant';
 
 export type DualPageMode = 'auto' | 'always' | 'never';
 
+export type PerformanceMode = 'auto' | 'lite' | 'high';
+
 export interface ReadingSettings {
   theme: ThemeMode;
   eyeFilter: EyeFilterMode;
@@ -91,6 +93,7 @@ export interface ReadingSettings {
   preferredLanguage?: 'es' | 'en'; // Preferred manga download language ('es' default)
   filterAdPages?: boolean; // Smart filter for scanlation ads and credit pages
   imageOptimization?: ImageOptimizationMode; // On-device image conversion/compression
+  performanceMode?: PerformanceMode; // 'auto' | 'lite' | 'high' UI animation performance preset
 }
 
 export interface ReadingSession {

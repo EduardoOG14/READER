@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { BookOpen, Search, Download, Compass, Menu, Loader2 } from 'lucide-react';
+import { BookOpen, Download, Compass, Menu, Loader2 } from 'lucide-react';
 import { downloadQueue, type QueueState } from '../services/downloadQueue';
 
-export type StaticNavSection = 'library' | 'search' | 'explore' | 'downloads' | 'menu';
+export type StaticNavSection = 'library' | 'explore' | 'downloads' | 'menu';
 
 interface MobileDockProps {
   activeSection: StaticNavSection;
@@ -33,12 +33,6 @@ export const MobileDock: React.FC<MobileDockProps> = ({
       label: 'Biblioteca',
       title: 'Volver a mi biblioteca',
       icon: <BookOpen className="w-5 h-5 stroke-[2.2]" />,
-    },
-    {
-      id: 'search',
-      label: 'Buscar',
-      title: 'Buscar en mi biblioteca',
-      icon: <Search className="w-5 h-5 stroke-[2.2]" />,
     },
     {
       id: 'explore',
@@ -78,7 +72,7 @@ export const MobileDock: React.FC<MobileDockProps> = ({
       aria-label="Navegación principal"
       className="fixed bottom-0 inset-x-0 z-[80] bg-white border-t border-rose-200/90 shadow-[0_-2px_16px_rgba(20,16,10,0.06)] pb-[env(safe-area-inset-bottom,0px)] select-none pointer-events-auto"
     >
-      <div className="max-w-3xl mx-auto h-16 grid grid-cols-5 items-stretch px-1 sm:px-3">
+      <div className="max-w-3xl mx-auto h-16 grid grid-cols-4 items-stretch px-1 sm:px-3">
         {items.map(item => {
           const isActive = activeSection === item.id;
           return (

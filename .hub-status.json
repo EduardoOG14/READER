@@ -21,10 +21,10 @@
     { "title": "Estantería 3D curva opcional y sistema de 2 temas (Papel Editorial y Sakura Pastel)", "done": true }
   ],
   "latest_highlights": [
-    "Fuente Internet Archive añadida al catálogo de libros en español (solo EPUB públicos y descargables completos) junto con carga ampliada de Gutenberg (págs. 1–4), MangaDex (100 populares + Manhwas + Romance), Olympus (págs. 1–3) y M440 (hasta 120 tarjetas).",
-    "Eliminado el filtro 'Todos' y el selector visible de fuentes en el Catálogo para unificar resultados por categoría.",
-    "Nueva barra inferior de 4 columnas fijas sin desplazamiento horizontal para Libros, Mangas, Manhwas y Romance acorde a Papel Editorial y Sakura Pastel.",
-    "Eliminada la limitación de 36 obras en la vitrina 3D mediante ventana deslizante virtualizada (60 fps) tanto en Catálogo como en Biblioteca."
+    "Buscador de biblioteca movido justo encima de los filtros inferiores (en LibraryFilterBar) y botón Buscar eliminado de la barra fija inferior (4 pestañas: Biblioteca, Catálogo, Descargas, Menú).",
+    "Ambos temas oficiales convertidos exclusivamente a modo oscuro nocturno: Papel Editorial Nocturno (#121419 + marfil y cobalto #6B8EFE) y Sakura Pastel Nocturno (#130D14 + ciruela y rosa #FB7185).",
+    "Optimización de animaciones para teléfonos de gama baja: rAF bajo demanda (0% CPU en reposo), eliminación de layout thrashing en vitrina 3D y selector manual en Ajustes.",
+    "Fuente Internet Archive añadida al catálogo de libros en español, barra fija de 4 categorías y vitrina 3D sin límite de 36 obras."
   ],
   "agents_involved": [
     "Antigravity"

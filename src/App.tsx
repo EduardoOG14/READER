@@ -13,7 +13,6 @@ import { SettingsModal } from './components/SettingsModal';
 import { ExploreModal } from './components/ExploreModal';
 import { DownloadCenterModal } from './components/DownloadCenterModal';
 import { BottomQuickMenuModal } from './components/BottomQuickMenuModal';
-import { BottomSearchSheet } from './components/BottomSearchSheet';
 import { MobileDock, type StaticNavSection } from './components/MobileDock';
 import { ReadingStatsModal } from './components/ReadingStatsModal';
 import { BackupRestoreModal } from './components/BackupRestoreModal';
@@ -44,7 +43,6 @@ const LibraryView: React.FC = () => {
   const [isExploreOpen, setIsExploreOpen] = useState(false);
   const [isDownloadCenterOpen, setIsDownloadCenterOpen] = useState(false);
   const [isQuickMenuOpen, setIsQuickMenuOpen] = useState(false);
-  const [isSearchSheetOpen, setIsSearchSheetOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
   const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [selectedBookForDetails, setSelectedBookForDetails] = useState<{ book: Book; originRect?: CoverOriginRect } | null>(null);
@@ -341,8 +339,6 @@ const LibraryView: React.FC = () => {
     ? 'explore'
     : isDownloadCenterOpen
     ? 'downloads'
-    : isSearchSheetOpen
-    ? 'search'
     : isQuickMenuOpen || isSettingsOpen || isStatsOpen || isBackupOpen || isImportOpen || isCatManagerOpen
     ? 'menu'
     : 'library';
@@ -355,7 +351,6 @@ const LibraryView: React.FC = () => {
     setIsStatsOpen(false);
     setIsBackupOpen(false);
     setIsQuickMenuOpen(false);
-    setIsSearchSheetOpen(false);
     setIsExploreOpen(false);
     setIsDownloadCenterOpen(false);
 
@@ -367,8 +362,6 @@ const LibraryView: React.FC = () => {
       if (el) {
         el.scrollTo({ top: 0, behavior: 'smooth' });
       }
-    } else if (section === 'search') {
-      setIsSearchSheetOpen(true);
     } else if (section === 'explore') {
       setIsExploreOpen(true);
     } else if (section === 'downloads') {
@@ -380,11 +373,11 @@ const LibraryView: React.FC = () => {
 
   return (
     <div className="h-screen w-full flex flex-col overflow-hidden bg-[#fff0f5] text-[#4c0519] transition-colors duration-300">
-      {/* Editorial SVG Paper Grain Overlay (Active only in Papel Editorial theme outside active reader) */}
+      {/* Editorial SVG Paper Grain Overlay (Active only in Papel Editorial theme on capable desktops) */}
       {settings.theme === 'editorial' && !activeBook && (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-40 pointer-events-none opacity-55"
+          className="editorial-paper-grain fixed inset-0 z-40 pointer-events-none opacity-55"
           style={{
             mixBlendMode: 'multiply',
             backgroundImage: `url("data:image/svg+xml;utf8,${encodeURIComponent(
@@ -921,13 +914,6 @@ const LibraryView: React.FC = () => {
       <BackupRestoreModal
         isOpen={isBackupOpen}
         onClose={() => setIsBackupOpen(false)}
-      />
-
-      <BottomSearchSheet
-        isOpen={isSearchSheetOpen}
-        onClose={() => setIsSearchSheetOpen(false)}
-        onOpenBookDetails={b => setSelectedBookForDetails({ book: b })}
-        onOpenExplore={() => setIsExploreOpen(true)}
       />
 
       <ExploreModal

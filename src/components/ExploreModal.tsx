@@ -504,7 +504,7 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
       {settings.theme === 'editorial' && (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-40 pointer-events-none opacity-55"
+          className="editorial-paper-grain fixed inset-0 z-40 pointer-events-none opacity-55"
           style={{
             mixBlendMode: 'multiply',
             backgroundImage: `url("data:image/svg+xml;utf8,${encodeURIComponent(

@@ -18,6 +18,7 @@ import { importBookFile } from '../services/bookImporter';
 import { loadDemoContent } from '../services/sampleData';
 import { SPANISH_CATALOG } from '../services/catalogData';
 import { downloadQueue } from '../services/downloadQueue';
+import { applyPerformanceClass } from '../services/devicePerformance';
 import {
   isMockCover,
   fetchOfficialCoverUrl,
@@ -215,6 +216,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const loadedSettings = await getSettings();
           setSettingsState(loadedSettings);
           applyTheme(loadedSettings.theme);
+          applyPerformanceClass(loadedSettings.performanceMode || 'auto');
         } catch (err) {
           console.error('Error loading settings:', err);
         }
@@ -236,10 +238,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (theme === 'light') {
       root.classList.remove('editorial');
-      metaTheme?.setAttribute('content', '#fff0f5');
+      metaTheme?.setAttribute('content', '#130D14');
     } else {
       root.classList.add('editorial');
-      metaTheme?.setAttribute('content', '#ECE8E0');
+      metaTheme?.setAttribute('content', '#121419');
     }
   };
 
@@ -248,6 +250,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSettingsState(updated);
     if (newSettings.theme) {
       applyTheme(newSettings.theme);
+    }
+    if (newSettings.performanceMode !== undefined) {
+      applyPerformanceClass(newSettings.performanceMode);
     }
     await saveSettings(updated);
   };

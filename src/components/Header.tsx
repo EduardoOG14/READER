@@ -267,7 +267,7 @@ export const Header: React.FC<HeaderProps> = ({
             title={settings.theme === 'editorial' ? 'Cambiar a Sakura Pastel' : 'Cambiar a Papel Editorial'}
           >
             {settings.theme === 'editorial' ? (
-              <Sparkles className="w-5 h-5 text-[#1F3FB0] transition-transform" />
+              <Sparkles className="w-5 h-5 text-[var(--cobalt)] transition-transform" />
             ) : (
               <FileText className="w-5 h-5 text-rose-500 transition-transform" />
             )}

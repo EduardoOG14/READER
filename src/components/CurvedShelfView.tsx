@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, BookOpen, Layers, SlidersHorizontal, Lock, Bell } from 'lucide-react';
 import type { Book } from '../types';
+import { isCoarseTouchDevice, isPerfLiteActive } from '../services/devicePerformance';
 
 export interface CoverOriginRect {
   top: number;
@@ -89,10 +90,13 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
 
   const [activeRealIdx, setActiveRealIdx] = useState<number>(initialReal);
 
-  // Sliding window of mounted slots (±15 around activeRealIdx) so unlimited items run at 60fps
+  // Sliding window of mounted slots around activeRealIdx (smaller on mobile/low-end phones for smooth GPU compositing)
+  const isTouch = isCoarseTouchDevice();
+  const isLite = isPerfLiteActive();
+  const windowRadius = isLite ? 7 : isTouch ? 9 : 15;
+
   const visibleSlots = useMemo(() => {
-    if (totalV <= 34) return virtualSlots;
-    const windowRadius = 15;
+    if (totalV <= windowRadius * 2 + 2) return virtualSlots;
     const seen = new Set<number>();
     const slice: { item: ShelfItem; realIdx: number; vIdx: number }[] = [];
     for (let offset = -windowRadius; offset <= windowRadius; offset++) {
@@ -103,11 +107,10 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       }
     }
     return slice;
-  }, [virtualSlots, totalV, activeRealIdx]);
+  }, [virtualSlots, totalV, activeRealIdx, windowRadius]);
 
   const visibleVIndicesRef = useRef<number[]>([]);
-  visibleVIndicesRef.current = useMemo(() => visibleSlots.map(s => s.vIdx), [visibleSlots]);
-
+  const wakeRef = useRef<(() => void) | null>(null);
   const prevCountRef = useRef<number>(count);
   const prevFirstIdRef = useRef<string | undefined>(items[0]?.id);
 
@@ -159,6 +162,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     st.lifts = new Float32Array(Math.max(1, totalV));
     st.lastActiveIdx = realStart;
     setActiveRealIdx(realStart);
+    wakeRef.current?.();
   }, [count, totalV, compact, items]);
 
   // Notify parent whenever centered item changes
@@ -172,7 +176,8 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
   useEffect(() => {
     const st = animState.current;
     const dir = st.T >= st.s ? 1 : -1;
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reduced =
+      isPerfLiteActive() || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduced) return;
 
     [titleMaskRef.current, subMaskRef.current].forEach(el => {
@@ -191,17 +196,26 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     });
   }, [activeRealIdx]);
 
-  // Core 3D Arc Geometry & Single requestAnimationFrame Loop
+  // Sync mounted slot indices & wake rAF loop whenever visibleSlots updates
+  useEffect(() => {
+    visibleVIndicesRef.current = visibleSlots.map(s => s.vIdx);
+    wakeRef.current?.();
+  }, [visibleSlots]);
+
+  // Core 3D Arc Geometry & On-Demand requestAnimationFrame Loop (sleeps at 0% CPU when idle)
   useEffect(() => {
     if (count === 0) return;
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const touchOnly = isCoarseTouchDevice();
     let rafId = 0;
     let lastTime = performance.now();
 
-    // Cached geometry dimensions recalculated on resize
+    // Cached geometry dimensions recalculated ONLY on ResizeObserver (never read inside rAF)
     let W = 0;
     let CH = 0;
+    let boxLeft = 0;
+    let boxTop = 0;
     let H = 260;
     let ws = 44;
     let d = 136;
@@ -217,6 +231,8 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       const rect = box.getBoundingClientRect();
       W = rect.width || window.innerWidth;
       CH = rect.height || 520;
+      boxLeft = rect.left;
+      boxTop = rect.top;
       const isPhone = W <= 767;
       if (compact) {
         H = isPhone
@@ -233,6 +249,12 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       U = isPhone ? H * 1.05 : H * 1.3;
       cy = compact ? CH * 0.48 : CH * 0.41;
 
+      if (stageRef.current) {
+        stageRef.current.style.setProperty('--shelf-h', `${H}px`);
+        stageRef.current.style.setProperty('--shelf-ws', `${ws}px`);
+        stageRef.current.style.setProperty('--shelf-d', `${d}px`);
+      }
+
       const steps = Math.ceil((3 * U) / 2) + 2;
       XS = new Float32Array(steps);
       let acc = 0;
@@ -244,7 +266,10 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     };
 
     measureGeometry();
-    const ro = new ResizeObserver(measureGeometry);
+    const ro = new ResizeObserver(() => {
+      measureGeometry();
+      wake();
+    });
     if (containerRef.current) ro.observe(containerRef.current);
 
     const scl = (u: number) => 1 / (1 + Math.pow(Math.abs(u) / U, 1.6));
@@ -273,16 +298,22 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     };
 
     const frame = (now: number) => {
+      rafId = 0;
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const st = animState.current;
+      const liteMode = isPerfLiteActive();
+      const instantMode = Boolean(reducedMotion || liteMode);
 
-      // Spring integration
+      // Spring integration (faster settle on lite devices to cut active frames)
       if (reducedMotion) {
         st.s = st.T;
       } else {
-        const k = st.dragging ? 18 : 5.2;
+        const k = st.dragging ? 20 : liteMode ? 9.5 : 5.2;
         st.s += (st.T - st.s) * (1 - Math.exp(-k * dt));
+        if (!st.dragging && Math.abs(st.T - st.s) < 0.0015) {
+          st.s = st.T;
+        }
       }
 
       // Keep s within safe range for infinite modular wrapping
@@ -301,26 +332,33 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         setActiveRealIdx(nearest);
       }
 
-      // Pointer tilt on settled cover
-      const boxRect = containerRef.current?.getBoundingClientRect();
-      const localX = boxRect ? st.mx - boxRect.left : W / 2;
-      const localY = boxRect ? st.my - boxRect.top : cy;
-      const isSettled = Math.abs(st.T - st.s) < 0.3;
-      const onCover =
-        isSettled &&
-        Math.abs(localX - W / 2) < 0.55 * d &&
-        Math.abs(localY - cy) < 0.55 * H;
-
-      let targetTiltY = ((localX - W / 2) / Math.max(1, W)) * 4;
+      // Pointer tilt only on desktop fine pointers (disabled on touch phones)
+      let targetTiltY = 0;
       let targetTiltX = 0;
-      if (onCover) {
-        targetTiltY = ((localX - W / 2) / (0.55 * d)) * 8;
-        targetTiltX = -((localY - cy) / (H / 2)) * 5;
+      if (!touchOnly && !liteMode) {
+        const localX = st.mx - boxLeft;
+        const localY = st.my - boxTop;
+        const isSettled = Math.abs(st.T - st.s) < 0.3;
+        const onCover =
+          isSettled &&
+          Math.abs(localX - W / 2) < 0.55 * d &&
+          Math.abs(localY - cy) < 0.55 * H;
+
+        targetTiltY = ((localX - W / 2) / Math.max(1, W)) * 4;
+        if (onCover) {
+          targetTiltY = ((localX - W / 2) / (0.55 * d)) * 8;
+          targetTiltX = -((localY - cy) / (H / 2)) * 5;
+        }
+        const tiltEase = reducedMotion ? 1 : 1 - Math.exp(-7 * dt);
+        st.tiltY += (targetTiltY - st.tiltY) * tiltEase;
+        st.tiltX += (targetTiltX - st.tiltX) * tiltEase;
+      } else {
+        st.tiltY = 0;
+        st.tiltX = 0;
       }
 
-      const tiltEase = reducedMotion ? 1 : 1 - Math.exp(-7 * dt);
-      st.tiltY += (targetTiltY - st.tiltY) * tiltEase;
-      st.tiltX += (targetTiltX - st.tiltX) * tiltEase;
+      const maxEdgeU = U * (liteMode || touchOnly ? 1.45 : 1.95);
+      let anyLiftMoving = false;
 
       // Render only mounted virtual tapes in visible window
       const mountedIndices = visibleVIndicesRef.current;
@@ -333,18 +371,22 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         const o = smoothstep(Math.max(0, 1 - Math.abs(r)));
         const u = F(r);
 
-        if (Math.abs(u) > U * 1.95) {
-          el.style.display = 'none';
+        if (Math.abs(u) > maxEdgeU) {
+          if (el.style.display !== 'none') el.style.display = 'none';
           continue;
         }
-        el.style.display = 'block';
+        if (el.style.display !== 'block') el.style.display = 'block';
 
-        // Hover lift ease
-        const isHovered = st.hoveredV === v && Math.abs(r) > 0.5;
-        const targetLift = isHovered ? 1 : 0;
-        const liftEase = reducedMotion ? 1 : 1 - Math.exp(-12 * dt);
-        st.lifts[v] += (targetLift - st.lifts[v]) * liftEase;
-        const lift = st.lifts[v];
+        // Hover lift ease (skipped on touch phones)
+        let lift = 0;
+        if (!touchOnly && !liteMode) {
+          const isHovered = st.hoveredV === v && Math.abs(r) > 0.5;
+          const targetLift = isHovered ? 1 : 0;
+          const liftEase = reducedMotion ? 1 : 1 - Math.exp(-12 * dt);
+          st.lifts[v] += (targetLift - st.lifts[v]) * liftEase;
+          lift = st.lifts[v];
+          if (Math.abs(targetLift - lift) > 0.005) anyLiftMoving = true;
+        }
 
         const sc = scl(u);
         const kInv = 1 / sc;
@@ -358,26 +400,22 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
           st.tiltY * o;
         const rotX = st.tiltX * o;
 
-        el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg)`;
+        if (liteMode) {
+          el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, ${Math.round(z)}px) rotateY(${rotY.toFixed(1)}deg)`;
+        } else {
+          el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg)`;
+        }
         el.style.zIndex = String(Math.round(3000 + z));
 
-        const spineEl = el.firstElementChild as HTMLElement | null;
-        const coverEl = el.lastElementChild as HTMLElement | null;
-        if (spineEl) {
-          spineEl.style.width = `${ws}px`;
-          spineEl.style.height = `${H}px`;
-          spineEl.style.top = `${-H / 2}px`;
-          spineEl.style.left = `${-ws / 2}px`;
-          spineEl.style.transform = `translateZ(${d / 2}px)`;
-          spineEl.style.setProperty('--shade', String(Math.min(0.6, o * 0.55 + (1 - sc) * 0.32)));
-        }
-        if (coverEl) {
-          coverEl.style.width = `${d}px`;
-          coverEl.style.height = `${H}px`;
-          coverEl.style.top = `${-H / 2}px`;
-          coverEl.style.left = `${-d / 2}px`;
-          coverEl.style.transform = `rotateY(90deg) translateZ(${ws / 2}px)`;
-          coverEl.style.setProperty('--shade', String((1 - o) * 0.82));
+        if (!liteMode) {
+          const spineEl = el.firstElementChild as HTMLElement | null;
+          const coverEl = el.lastElementChild as HTMLElement | null;
+          if (spineEl) {
+            spineEl.style.setProperty('--shade', (Math.min(0.6, o * 0.55 + (1 - sc) * 0.32)).toFixed(2));
+          }
+          if (coverEl) {
+            coverEl.style.setProperty('--shade', ((1 - o) * 0.82).toFixed(2));
+          }
         }
       }
 
@@ -399,23 +437,44 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       }
 
       // Timeline dot smooth glide
+      let dotMoving = false;
       if (timelineDotRef.current && count > 1) {
         const targetPos = nearest;
-        if (Math.abs(targetPos - st.dotPos) > Math.max(4, count * 0.45) || reducedMotion) {
+        if (Math.abs(targetPos - st.dotPos) > Math.max(4, count * 0.45) || instantMode) {
           st.dotPos = targetPos;
         } else {
           st.dotPos += (targetPos - st.dotPos) * (1 - Math.exp(-14 * dt));
+          if (Math.abs(targetPos - st.dotPos) < 0.01) st.dotPos = targetPos;
+          else dotMoving = true;
         }
         const pct = (st.dotPos / Math.max(1, count - 1)) * 100;
         timelineDotRef.current.style.left = `${pct.toFixed(2)}%`;
       }
 
-      rafId = requestAnimationFrame(frame);
+      // Sleep rAF completely once animation settles so idle uses 0% CPU/GPU
+      const stillGliding = st.dragging || Math.abs(st.T - st.s) >= 0.0015;
+      const tiltMoving =
+        !touchOnly &&
+        !liteMode &&
+        (Math.abs(targetTiltY - st.tiltY) >= 0.02 || Math.abs(targetTiltX - st.tiltX) >= 0.02);
+
+      if (stillGliding || tiltMoving || anyLiftMoving || dotMoving) {
+        rafId = requestAnimationFrame(frame);
+      }
     };
 
-    rafId = requestAnimationFrame(frame);
+    const wake = () => {
+      if (!rafId) {
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(frame);
+      }
+    };
+    wakeRef.current = wake;
+    wake();
+
     return () => {
-      cancelAnimationFrame(rafId);
+      wakeRef.current = null;
+      if (rafId) cancelAnimationFrame(rafId);
       ro.disconnect();
     };
   }, [count, totalV, compact]);
@@ -460,8 +519,10 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'ArrowRight') {
         animState.current.T += 1;
+        wakeRef.current?.();
       } else if (e.key === 'ArrowLeft') {
         animState.current.T -= 1;
+        wakeRef.current?.();
       } else if (e.key === 'Enter' && items[activeRealIdx]) {
         triggerPrimaryDetail(items[activeRealIdx], getActiveCoverRect());
       }
@@ -479,17 +540,22 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     animState.current.dragStartX = e.clientX;
     animState.current.dragT0 = animState.current.T;
     animState.current.movedAfterDown = false;
+    wakeRef.current?.();
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
     animState.current.mx = e.clientX;
     animState.current.my = e.clientY;
-    if (!animState.current.dragging) return;
+    if (!animState.current.dragging) {
+      if (!isTouch && !isLite) wakeRef.current?.();
+      return;
+    }
     const dx = e.clientX - animState.current.dragStartX;
     if (Math.abs(dx) > 5) {
       animState.current.movedAfterDown = true;
       const stepPx = 56;
       animState.current.T = animState.current.dragT0 - dx / stepPx;
+      wakeRef.current?.();
     }
   };
 
@@ -497,6 +563,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     if (animState.current.dragging) {
       animState.current.dragging = false;
       animState.current.T = Math.round(animState.current.T);
+      wakeRef.current?.();
     }
   };
 
@@ -504,9 +571,11 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     if (Math.abs(delta) < 2) return;
     animState.current.T += (delta / 80) * 0.55;
+    wakeRef.current?.();
     clearTimeout(animState.current.wheelTimer);
     animState.current.wheelTimer = setTimeout(() => {
       animState.current.T = Math.round(animState.current.T);
+      wakeRef.current?.();
     }, 150);
   };
 
@@ -525,6 +594,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       );
     } else {
       st.T = Math.round(st.T + r);
+      wakeRef.current?.();
     }
   };
 
@@ -536,6 +606,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
     if (diff > count / 2) diff -= count;
     if (diff < -count / 2) diff += count;
     st.T = Math.round(st.T) + diff;
+    wakeRef.current?.();
   };
 
   return (
@@ -605,7 +676,10 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
                 tapeRefs.current[vIdx] = el;
               }}
               onPointerEnter={() => {
-                animState.current.hoveredV = vIdx;
+                if (!isTouch && !isLite) {
+                  animState.current.hoveredV = vIdx;
+                  wakeRef.current?.();
+                }
               }}
               onClick={() => handleTapeClick(vIdx, realIdx)}
               className="absolute left-0 top-0 w-0 h-0 cursor-pointer"
@@ -613,11 +687,10 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
             >
               {/* Dynamic Editorial Spine (.sp) */}
               <div
-                className="shelf-face absolute overflow-hidden flex flex-col items-center justify-between py-2 px-1 border border-black/20"
+                className="shelf-face shelf-sp absolute overflow-hidden flex flex-col items-center justify-between py-2 px-1 border border-white/10"
                 style={{
                   backgroundColor: 'var(--sheet)',
                   color: 'var(--ink)',
-                  boxShadow: 'inset 0 0 12px rgba(20, 16, 10, 0.08)',
                 }}
               >
                 {/* Miniature top cover accent */}
@@ -628,6 +701,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
                       alt=""
                       className="w-full h-full object-cover"
                       loading="lazy"
+                      decoding="async"
                     />
                   ) : item.coverGradient ? (
                     <div
@@ -670,10 +744,9 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
                 ref={el => {
                   coverFaceRefs.current[vIdx] = el;
                 }}
-                className="shelf-face absolute overflow-hidden border border-black/15"
+                className="shelf-face shelf-cv absolute overflow-hidden border border-white/10"
                 style={{
                   backgroundColor: 'var(--sheet)',
-                  boxShadow: '0 34px 60px -30px rgba(20, 16, 10, 0.6)',
                 }}
               >
                 {item.coverUrl ? (
@@ -681,6 +754,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
                     src={item.coverUrl}
                     alt={item.title}
                     className="w-full h-full object-cover"
+                    decoding="async"
                   />
                 ) : (
                   <div
@@ -723,7 +797,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
           className="absolute z-20 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer shadow-md transition-colors hover:scale-105"
           style={{
             border: '1.5px solid var(--cobalt)',
-            backgroundColor: 'rgba(236, 232, 224, 0.88)',
+            backgroundColor: 'var(--bg-glass)',
             color: 'var(--cobalt)',
           }}
           title={`Opciones de ${activeItem.title} (portada, sinopsis y más)`}
@@ -744,7 +818,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
         className="absolute z-20 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer shadow-md transition-colors"
         style={{
           border: '1.5px solid var(--cobalt)',
-          backgroundColor: 'rgba(236, 232, 224, 0.88)',
+          backgroundColor: 'var(--bg-glass)',
           color: 'var(--cobalt)',
         }}
         title={
@@ -768,8 +842,9 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
             type="button"
             onClick={() => {
               animState.current.T -= 1;
+              wakeRef.current?.();
             }}
-            className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 border border-black/15 flex items-center justify-center cursor-pointer hover:scale-110 active:scale-95 transition-transform shadow-sm"
+            className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 border border-white/15 flex items-center justify-center cursor-pointer hover:scale-110 active:scale-95 transition-transform shadow-sm"
             style={{ color: 'var(--cobalt)' }}
             title="Obra anterior"
           >
@@ -781,8 +856,9 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
             type="button"
             onClick={() => {
               animState.current.T += 1;
+              wakeRef.current?.();
             }}
-            className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 border border-black/15 flex items-center justify-center cursor-pointer hover:scale-110 active:scale-95 transition-transform shadow-sm"
+            className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 border border-white/15 flex items-center justify-center cursor-pointer hover:scale-110 active:scale-95 transition-transform shadow-sm"
             style={{ color: 'var(--cobalt)' }}
             title="Siguiente obra"
           >
@@ -805,6 +881,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
               type="button"
               onClick={() => {
                 animState.current.T -= 1;
+                wakeRef.current?.();
               }}
               className="pointer-events-auto absolute left-0 sm:left-2 w-11 h-11 flex items-center justify-center cursor-pointer hover:scale-110 active:scale-95 transition-transform"
               style={{ color: 'var(--cobalt)' }}
@@ -820,16 +897,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
             <div ref={titleMaskRef}>
               <h2
                 onClick={() => {
-                  const activeV = virtualSlots.find(slot => slot.realIdx === activeRealIdx);
-                  const rect = activeV
-                    ? coverFaceRefs.current[activeV.vIdx]?.getBoundingClientRect()
-                    : undefined;
-                  triggerPrimaryDetail(
-                    activeItem,
-                    rect
-                      ? { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left }
-                      : undefined
-                  );
+                  triggerPrimaryDetail(activeItem, getActiveCoverRect());
                 }}
                 className="pointer-events-auto cursor-pointer text-[22px] sm:text-[32px] font-bold tracking-[-0.02em] leading-tight line-clamp-1"
                 style={{ color: 'var(--cobalt)' }}
@@ -844,6 +912,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
               type="button"
               onClick={() => {
                 animState.current.T += 1;
+                wakeRef.current?.();
               }}
               className="pointer-events-auto absolute right-0 sm:right-2 w-11 h-11 flex items-center justify-center cursor-pointer hover:scale-110 active:scale-95 transition-transform"
               style={{ color: 'var(--cobalt)' }}

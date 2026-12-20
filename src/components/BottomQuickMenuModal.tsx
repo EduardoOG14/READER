@@ -223,7 +223,7 @@ export const BottomQuickMenuModal: React.FC<BottomQuickMenuModalProps> = ({
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
               {settings.theme === 'editorial' ? (
-                <Sparkles className="w-5 h-5 text-[#1F3FB0] stroke-[2.4]" />
+                <Sparkles className="w-5 h-5 text-[var(--cobalt)] stroke-[2.4]" />
               ) : (
                 <FileText className="w-5 h-5 text-rose-500 stroke-[2.4]" />
               )}

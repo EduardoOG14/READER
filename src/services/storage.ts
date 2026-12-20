@@ -114,6 +114,7 @@ export const DEFAULT_SETTINGS: ReadingSettings = {
   preferredLanguage: 'es',
   filterAdPages: true,
   imageOptimization: 'balanced',
+  performanceMode: 'auto',
 };
 
 // --- Storage API ---

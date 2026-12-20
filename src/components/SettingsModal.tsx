@@ -1,7 +1,6 @@
 import React, { useState, useRef } from 'react';
 import {
   X,
-  FileText,
   BookOpen,
   Sliders,
   Sparkles,
@@ -188,41 +187,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             </button>
           </div>
 
-          {/* Theme Selector (Strictly Papel Editorial & Sakura Pastel) */}
+          {/* Performance / Low-End Device Optimization Selector */}
           <div>
             <label className="text-xs font-semibold text-rose-900/80 uppercase tracking-wider block mb-2">
-              Tema Visual (2 estilos oficiales)
+              Rendimiento y Animaciones (Gama baja)
             </label>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                onClick={() => updateSettings({ theme: 'editorial' })}
-                className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-xs font-semibold transition-all cursor-pointer ${
-                  settings.theme === 'editorial'
-                    ? 'bg-[#ECE8E0] border-[#1F3FB0] text-[#141414] shadow-xs ring-2 ring-[#1F3FB0]/20'
-                    : 'bg-white border-rose-200/70 text-[#881337]'
-                }`}
-              >
-                <div className="w-7 h-7 rounded-full bg-[#ECE8E0] border border-[#141414]/25 flex items-center justify-center text-[#1F3FB0]">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <span className="font-bold">Papel Editorial</span>
-                <span className="text-[10px] font-normal opacity-75">Papel cálido y cobalto</span>
-              </button>
-
-              <button
-                onClick={() => updateSettings({ theme: 'light' })}
-                className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-xs font-semibold transition-all cursor-pointer ${
-                  settings.theme === 'light'
-                    ? 'bg-rose-50 border-rose-400 text-rose-700 shadow-xs ring-2 ring-rose-400/20'
-                    : 'bg-white border-rose-200/70 text-[#881337]'
-                }`}
-              >
-                <div className="w-7 h-7 rounded-full bg-pink-100 border border-pink-300 flex items-center justify-center text-pink-500">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <span className="font-bold">Sakura Pastel</span>
-                <span className="text-[10px] font-normal opacity-75">Rosa cerezo suave</span>
-              </button>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'auto', label: 'Automático', desc: 'Detecta tu teléfono' },
+                { id: 'lite', label: 'Fluido / Ligero', desc: 'Máxima velocidad' },
+                { id: 'high', label: 'Efectos completos', desc: 'Difuminado y sombras' },
+              ].map(opt => {
+                const active = (settings.performanceMode || 'auto') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    onClick={() => updateSettings({ performanceMode: opt.id as any })}
+                    className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
+                      active
+                        ? 'bg-rose-500 text-white border-transparent shadow-xs'
+                        : 'bg-rose-50/50 border-rose-200/60 text-[#881337] hover:bg-rose-100/60'
+                    }`}
+                  >
+                    <span className="text-[11px] font-bold">{opt.label}</span>
+                    <span className={`text-[9.5px] leading-tight ${active ? 'opacity-90' : 'opacity-70'}`}>
+                      {opt.desc}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
