@@ -18,6 +18,8 @@ export interface CatalogItem {
   providerId?: ProviderId;
   sourceId?: string;
   sourceUrl?: string;
+  epubUrl?: string;
+  gutenbergId?: number;
   createFile?: (onProgress?: (msg: string, percent: number) => void) => Promise<File>;
 }
 

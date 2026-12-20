@@ -3,7 +3,7 @@ import type { Book } from '../types';
 import { getAllBooks, getBookFile, getSettings, saveBookFile, saveBook } from './storage';
 import { isImageFile } from './parsers/mangaParser';
 import { fetchOfficialCoverUrl, fetchCoverBlob } from './coverFetcher';
-import { generateBookFile, createDefaultBookChapters } from './catalog/generators';
+import { generateBookFile } from './catalog/generators';
 import { httpGetBlob } from './httpClient';
 import { findBestMangaDexManga, normalizeSearchTitle } from './mangaSearchService';
 import { getProvider } from './providers/providerRegistry';
@@ -456,11 +456,7 @@ export async function downloadAllAvailableEpisodes(
     });
 
     const officialCoverUrl = await fetchOfficialCoverUrl(book.title, book.author, 'libros');
-    const fullEpub = await generateBookFile(
-      book.title,
-      book.author || 'Autor',
-      createDefaultBookChapters(book.title, book.author || 'Autor', book.description || '')
-    );
+    const fullEpub = await generateBookFile(book.title, book.author || 'Autor');
 
     const buffer = await fullEpub.arrayBuffer();
     await saveBookFile(book.id, fullEpub.name, buffer);
@@ -572,8 +568,136 @@ export async function downloadAllAvailableEpisodes(
   const localHighest = await getLocalHighestChapter(book);
   const pendingChapters = allChapters.filter(ch => ch.chapter > localHighest);
   const chaptersToDownload = pendingChapters.length > 0 ? pendingChapters : allChapters;
-  const batchToDownload = chaptersToDownload.slice(0, 35);
 
-  const { updatedBook, addedPages } = await downloadAndMergeNewEpisodes(book, batchToDownload, onProgress);
+  const { updatedBook, addedPages } = await downloadAndMergeNewEpisodes(book, chaptersToDownload, onProgress);
   return { updatedBook, totalPages: addedPages };
+}
+
+// ==========================================
+// 5. Background New-Episode Alert Cache & Auto-Checker
+// ==========================================
+export interface PendingSeriesUpdate {
+  seriesKey: string;
+  seriesTitle: string;
+  newChapters: ChapterInfo[];
+  checkedAt: number;
+  providerId?: ProviderId;
+  sourceId?: string;
+}
+
+const PENDING_UPDATES_STORAGE_KEY = 'reader_pending_new_episodes_v1';
+const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours per work
+const pendingUpdateListeners = new Set<(map: Record<string, PendingSeriesUpdate>) => void>();
+
+export function getPendingEpisodeUpdates(): Record<string, PendingSeriesUpdate> {
+  try {
+    const raw = localStorage.getItem(PENDING_UPDATES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function savePendingEpisodeUpdates(map: Record<string, PendingSeriesUpdate>) {
+  try {
+    localStorage.setItem(PENDING_UPDATES_STORAGE_KEY, JSON.stringify(map));
+  } catch {}
+  pendingUpdateListeners.forEach(cb => {
+    try {
+      cb(map);
+    } catch {}
+  });
+}
+
+export function subscribePendingUpdates(
+  cb: (map: Record<string, PendingSeriesUpdate>) => void
+): () => void {
+  pendingUpdateListeners.add(cb);
+  cb(getPendingEpisodeUpdates());
+  return () => pendingUpdateListeners.delete(cb);
+}
+
+export function clearPendingUpdatesForSeries(seriesTitle: string) {
+  const key = seriesTitle.trim().toLowerCase();
+  const current = getPendingEpisodeUpdates();
+  if (current[key]) {
+    const next = { ...current };
+    delete next[key];
+    savePendingEpisodeUpdates(next);
+  }
+}
+
+let isBackgroundChecking = false;
+
+export async function checkLibraryUpdatesInBackground(books: Book[], force = false): Promise<void> {
+  if (isBackgroundChecking || !books || books.length === 0) return;
+  isBackgroundChecking = true;
+
+  try {
+    const currentMap = { ...getPendingEpisodeUpdates() };
+    const now = Date.now();
+
+    // Group manga/comic works by series/title
+    const representatives = new Map<string, Book>();
+    for (const b of books) {
+      if (b.isDownloading) continue;
+      const isManga =
+        b.format === 'cbz' ||
+        b.format === 'cbr' ||
+        b.format === 'zip' ||
+        b.categoryIds?.includes('cat-manga');
+      if (!isManga) continue;
+
+      const seriesTitle = (b.series || b.title.replace(/\s*-\s*Cap\.\s*\d+.*$/i, '')).trim();
+      const key = seriesTitle.toLowerCase();
+      if (!key) continue;
+
+      const prev = representatives.get(key);
+      if (!prev || (b.chapterNumber || 0) > (prev.chapterNumber || 0) || (b.providerId && !prev.providerId)) {
+        representatives.set(key, b);
+      }
+    }
+
+    let checkedCount = 0;
+    for (const [key, rep] of representatives.entries()) {
+      const existing = currentMap[key];
+      if (!force && existing && now - existing.checkedAt < UPDATE_CHECK_INTERVAL_MS) {
+        continue;
+      }
+
+      if (checkedCount >= (force ? 15 : 6)) break;
+      checkedCount++;
+
+      try {
+        const res = await checkForNewEpisodes(rep);
+        const seriesTitle = (rep.series || rep.title.replace(/\s*-\s*Cap\.\s*\d+.*$/i, '')).trim();
+        if (res.hasUpdates && res.newChapters.length > 0) {
+          currentMap[key] = {
+            seriesKey: key,
+            seriesTitle,
+            newChapters: res.newChapters,
+            checkedAt: Date.now(),
+            providerId: (res.newChapters[0]?.providerId || rep.providerId) as ProviderId | undefined,
+            sourceId: res.newChapters[0]?.mangaId || rep.sourceId,
+          };
+        } else {
+          currentMap[key] = {
+            seriesKey: key,
+            seriesTitle,
+            newChapters: [],
+            checkedAt: Date.now(),
+            providerId: rep.providerId as ProviderId | undefined,
+            sourceId: rep.sourceId,
+          };
+        }
+        savePendingEpisodeUpdates({ ...currentMap });
+      } catch {}
+
+      await new Promise(r => setTimeout(r, 400));
+    }
+  } finally {
+    isBackgroundChecking = false;
+  }
 }

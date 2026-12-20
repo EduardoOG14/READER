@@ -23,9 +23,16 @@ import { PullToRefresh } from './components/PullToRefresh';
 import { CaptchaChallengeModal } from './components/CaptchaChallengeModal';
 import { CurvedShelfView, type CoverOriginRect, type ShelfItem } from './components/CurvedShelfView';
 import type { Book } from './types';
-import { Loader2, CheckCircle2, Layers, ArrowLeft, Download, Play, X, MoreVertical, BookOpen, List } from 'lucide-react';
+import { Loader2, CheckCircle2, Layers, ArrowLeft, Download, Play, X, MoreVertical, BookOpen, List, Lock, Bell } from 'lucide-react';
 import { useBackHandler, subscribeExitToast } from './services/backButton';
 import { downloadQueue, type QueueState, type QueueItem } from './services/downloadQueue';
+import {
+  subscribePendingUpdates,
+  checkLibraryUpdatesInBackground,
+  clearPendingUpdatesForSeries,
+  type PendingSeriesUpdate,
+  type ChapterInfo,
+} from './services/mangaUpdateService';
 import { getAllBooks } from './services/storage';
 
 const LibraryView: React.FC = () => {
@@ -54,11 +61,67 @@ const LibraryView: React.FC = () => {
   const [queueState, setQueueState] = useState<QueueState>(downloadQueue.getState());
   const [downloadCompleteToast, setDownloadCompleteToast] = useState<{ title: string; item: QueueItem } | null>(null);
   const [downloadEnqueuedToast, setDownloadEnqueuedToast] = useState<{ title: string; count: number } | null>(null);
+  const [lockedBookToast, setLockedBookToast] = useState<{ title: string; progress: number } | null>(null);
+  const [pendingUpdates, setPendingUpdates] = useState<Record<string, PendingSeriesUpdate>>({});
 
   useEffect(() => {
     downloadQueue.setRefreshHandler(refreshLibrary);
     return downloadQueue.subscribe(state => setQueueState(state));
   }, [refreshLibrary]);
+
+  useEffect(() => {
+    return subscribePendingUpdates(setPendingUpdates);
+  }, []);
+
+  useEffect(() => {
+    if (!isLoading && books.length > 0) {
+      checkLibraryUpdatesInBackground(books);
+    }
+  }, [isLoading, books.length]);
+
+  useEffect(() => {
+    let lockTimer: any = null;
+    const onLocked = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      setLockedBookToast({ title: detail.title || 'Archivo', progress: detail.progress || 0 });
+      clearTimeout(lockTimer);
+      lockTimer = setTimeout(() => setLockedBookToast(null), 4000);
+    };
+    window.addEventListener('reader-locked-book', onLocked);
+    return () => {
+      window.removeEventListener('reader-locked-book', onLocked);
+      clearTimeout(lockTimer);
+    };
+  }, []);
+
+  const handleDownloadNewEpisodes = (
+    seriesTitle: string,
+    repBook: Book,
+    newChapters: ChapterInfo[]
+  ) => {
+    if (!newChapters || newChapters.length === 0) return;
+    downloadQueue.enqueue(
+      {
+        id: repBook.sourceId ? `prov-${repBook.providerId || 'mangadex'}-${repBook.sourceId}` : repBook.id,
+        title: seriesTitle,
+        author: repBook.author || 'Autor',
+        category: repBook.categoryIds?.includes('cat-romance') ? 'romance' : 'manga',
+        format: 'cbz',
+        genre: 'Manga',
+        totalPages: repBook.totalPages || 20,
+        description: repBook.description || '',
+        coverGradient: { from: '#1e1b4b', to: '#0f172a', accent: '#1F3FB0' },
+        badgeText: 'MANGA EN ESPAÑOL',
+        coverUrl: repBook.coverUrl,
+        tags: repBook.tags,
+        providerId: (newChapters[0]?.providerId || repBook.providerId) as any,
+        sourceId: newChapters[0]?.mangaId || repBook.sourceId,
+      },
+      newChapters,
+      settings.mangaPackagingMode || 'per-chapter'
+    );
+    clearPendingUpdatesForSeries(seriesTitle);
+  };
 
   useEffect(() => {
     let completeTimeout: any = null;
@@ -172,6 +235,8 @@ const LibraryView: React.FC = () => {
             sBooks.find(b => b.progress === 0) ||
             sBooks[0];
           const hasCh = sBooks.some(b => b.chapterNumber !== undefined);
+          const pendingUpdate = pendingUpdates[sName.trim().toLowerCase()];
+          const newCount = pendingUpdate?.newChapters?.length || 0;
 
           return {
             id: `series-${sName}`,
@@ -183,19 +248,27 @@ const LibraryView: React.FC = () => {
             primaryBook: resumeTarget,
             seriesName: sName,
             chapterCount: sBooks.length,
+            isLockedDownloading: sBooks.every(b => b.isDownloading),
+            newEpisodesCount: newCount,
           };
         }
       );
 
-      const standaloneEntries: ShelfItem[] = seriesGroups.standalone.map(b => ({
-        id: b.id,
-        title: b.title,
-        subtitle: `${b.author || 'Obra individual'} • ${b.totalPages} PÁGS`,
-        yearOrMeta: `${b.progress}% — ${b.format.toUpperCase()}`,
-        coverUrl: b.coverUrl,
-        progress: b.progress,
-        primaryBook: b,
-      }));
+      const standaloneEntries: ShelfItem[] = seriesGroups.standalone.map(b => {
+        const key = (b.series || b.title.replace(/\s*-\s*Cap\.\s*\d+.*$/i, '')).trim().toLowerCase();
+        const newCount = pendingUpdates[key]?.newChapters?.length || 0;
+        return {
+          id: b.id,
+          title: b.title,
+          subtitle: `${b.author || 'Obra individual'} • ${b.totalPages} PÁGS`,
+          yearOrMeta: `${b.progress}% — ${b.format.toUpperCase()}`,
+          coverUrl: b.coverUrl,
+          progress: b.isDownloading ? b.downloadProgress || 0 : b.progress,
+          primaryBook: b,
+          isLockedDownloading: Boolean(b.isDownloading),
+          newEpisodesCount: newCount,
+        };
+      });
 
       return [...seriesEntries, ...standaloneEntries];
     }
@@ -206,10 +279,11 @@ const LibraryView: React.FC = () => {
       subtitle: `${b.author || b.series || 'Obra'} • ${b.totalPages} PÁGS`,
       yearOrMeta: `${b.progress}% — ${b.format.toUpperCase()}`,
       coverUrl: b.coverUrl,
-      progress: b.progress,
+      progress: b.isDownloading ? b.downloadProgress || 0 : b.progress,
       primaryBook: b,
+      isLockedDownloading: Boolean(b.isDownloading),
     }));
-  }, [groupBySeries, selectedSeriesName, hasAnySeries, seriesGroups, displayBooks]);
+  }, [groupBySeries, selectedSeriesName, hasAnySeries, seriesGroups, displayBooks, pendingUpdates]);
 
   // Back Button Interceptors for Modals (Priority 110)
   useBackHandler(() => {
@@ -447,6 +521,14 @@ const LibraryView: React.FC = () => {
                 onOpenBook={b => openReader(b)}
                 onOpenDetail={(b, rect) => setSelectedBookForDetails({ book: b, originRect: rect })}
                 onOpenSeries={sName => setSelectedSeriesName(sName)}
+                onDownloadNewEpisodes={shelfItem => {
+                  const seriesTitle = shelfItem.seriesName || shelfItem.title;
+                  const key = seriesTitle.trim().toLowerCase();
+                  const upd = pendingUpdates[key];
+                  if (upd && upd.newChapters.length > 0 && shelfItem.primaryBook) {
+                    handleDownloadNewEpisodes(seriesTitle, shelfItem.primaryBook, upd.newChapters);
+                  }
+                }}
               />
             ) : groupBySeries && !selectedSeriesName && hasAnySeries ? (
               <div className="space-y-6 max-w-4xl mx-auto">
@@ -465,6 +547,8 @@ const LibraryView: React.FC = () => {
                         sBooks.find(b => b.progress > 0 && b.progress < 100) ||
                         sBooks.find(b => b.progress === 0) ||
                         sBooks[0];
+                      const pendingUpd = pendingUpdates[sName.trim().toLowerCase()];
+                      const newEpsCount = pendingUpd?.newChapters?.length || 0;
 
                       return (
                         <div
@@ -481,7 +565,7 @@ const LibraryView: React.FC = () => {
                           </div>
 
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md uppercase tracking-wider bg-rose-100 text-rose-700">
                                 {sBooks.some(b => b.chapterNumber !== undefined)
                                   ? `${sBooks.length} cap.`
@@ -491,6 +575,22 @@ const LibraryView: React.FC = () => {
                                 {sName}
                               </h4>
                             </div>
+
+                            {newEpsCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  if (resumeTarget && pendingUpd) {
+                                    handleDownloadNewEpisodes(sName, resumeTarget, pendingUpd.newChapters);
+                                  }
+                                }}
+                                className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-800 text-[10px] font-black cursor-pointer hover:bg-amber-500/25"
+                              >
+                                <Bell className="w-3 h-3 text-amber-600" />
+                                <span>{newEpsCount} nuevos episodios • Descargar</span>
+                              </button>
+                            )}
 
                             <div className="flex items-center gap-2 mt-2">
                               <div className="flex-1 h-1.5 bg-rose-100 rounded-full overflow-hidden max-w-48">
@@ -535,14 +635,24 @@ const LibraryView: React.FC = () => {
                       Obras Individuales ({seriesGroups.standalone.length})
                     </h4>
                     <div className="flex flex-col gap-2.5">
-                      {seriesGroups.standalone.map((book: Book) => (
-                        <BookListItem
-                          key={book.id}
-                          book={book}
-                          onRead={b => openReader(b)}
-                          onOpenDetails={(b, rect) => setSelectedBookForDetails({ book: b, originRect: rect })}
-                        />
-                      ))}
+                      {seriesGroups.standalone.map((book: Book) => {
+                        const key = (book.series || book.title.replace(/\s*-\s*Cap\.\s*\d+.*$/i, '')).trim().toLowerCase();
+                        const upd = pendingUpdates[key];
+                        return (
+                          <BookListItem
+                            key={book.id}
+                            book={book}
+                            onRead={b => openReader(b)}
+                            onOpenDetails={(b, rect) => setSelectedBookForDetails({ book: b, originRect: rect })}
+                            newEpisodesCount={upd?.newChapters?.length || 0}
+                            onDownloadNewEpisodes={() => {
+                              if (upd && upd.newChapters.length > 0) {
+                                handleDownloadNewEpisodes(upd.seriesTitle || book.title, book, upd.newChapters);
+                              }
+                            }}
+                          />
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -558,9 +668,38 @@ const LibraryView: React.FC = () => {
                 const completedChapters = displayBooks.filter(
                   b => b.progress >= 100 || (b.currentPage >= b.totalPages && b.totalPages > 1)
                 ).length;
+                const seriesUpdate = pendingUpdates[selectedSeriesName.trim().toLowerCase()];
+                const queuedSeriesChapters = downloadQueue.getQueuedChaptersForSeries(selectedSeriesName);
 
                 return (
                   <div className="max-w-4xl mx-auto space-y-4">
+                    {/* New Episodes Alert Banner directly on the series */}
+                    {seriesUpdate && seriesUpdate.newChapters.length > 0 && firstBook && (
+                      <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Bell className="w-5 h-5 text-amber-600 shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-black text-amber-900">
+                              ¡{seriesUpdate.newChapters.length} {seriesUpdate.newChapters.length === 1 ? 'nuevo episodio disponible' : 'nuevos episodios disponibles'}!
+                            </p>
+                            <p className="text-[11px] text-amber-800/80 truncate">
+                              Desde el capítulo {seriesUpdate.newChapters[0]?.chapter} en adelante
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleDownloadNewEpisodes(selectedSeriesName, firstBook, seriesUpdate.newChapters)
+                          }
+                          className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Descargar nuevos</span>
+                        </button>
+                      </div>
+                    )}
+
                     {/* Series Header Banner */}
                     <div className="relative overflow-hidden rounded-3xl bg-white/95 dark:bg-zinc-900/95 border border-rose-200/80 dark:border-zinc-800 p-4 flex items-center gap-4 shadow-sm">
                       {firstBook?.coverUrl && (
@@ -683,6 +822,41 @@ const LibraryView: React.FC = () => {
                           </div>
                         );
                       })}
+
+                      {/* Locked / Queued Chapters Downloading in Background (Option B) */}
+                      {queuedSeriesChapters.map(qCh => (
+                        <div
+                          key={`queued-ch-${qCh.chapter}`}
+                          onClick={() =>
+                            setLockedBookToast({
+                              title: `${selectedSeriesName} • Cap. ${qCh.chapter}`,
+                              progress: qCh.percent,
+                            })
+                          }
+                          className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-rose-200/60 bg-rose-50/40 opacity-80 cursor-not-allowed"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-rose-100 text-rose-600">
+                              {qCh.isDownloading ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Lock className="w-4 h-4" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs sm:text-sm font-bold text-[#4c0519] truncate">
+                                Capítulo {qCh.chapter}
+                                {qCh.title && qCh.title !== `Capítulo ${qCh.chapter}` && (
+                                  <span className="font-normal opacity-75 ml-1.5">— {qCh.title}</span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-rose-600 font-semibold truncate">
+                                🔒 {qCh.isDownloading ? `${qCh.message} (${qCh.percent}%)` : 'En cola — Bloqueado hasta completar 100%'}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 );
@@ -796,7 +970,7 @@ const LibraryView: React.FC = () => {
       {queueState.isProcessing && !activeBook && !isDownloadCenterOpen && (
         <div
           onClick={() => navigateToSection('downloads')}
-          className="fixed bottom-[calc(160px+env(safe-area-inset-bottom,0px))] right-4 sm:right-6 z-40 bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-rose-400/50 rounded-2xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 text-xs font-semibold cursor-pointer animate-in fade-in slide-in-from-bottom-3 max-w-sm"
+          className="fixed bottom-[calc(178px+env(safe-area-inset-bottom,0px))] right-4 sm:right-6 z-40 bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-rose-400/50 rounded-2xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 text-xs font-semibold cursor-pointer animate-in fade-in slide-in-from-bottom-3 max-w-sm"
         >
           <Loader2 className="w-4 h-4 animate-spin text-rose-400 shrink-0" />
           <div className="min-w-0 flex-1">
@@ -820,7 +994,7 @@ const LibraryView: React.FC = () => {
 
       {/* Global Floating Toast: Download Enqueued in background */}
       {downloadEnqueuedToast && !activeBook && !downloadCompleteToast && (
-        <div className="fixed bottom-[calc(160px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-[calc(178px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
           <div className="bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-rose-400/50 rounded-2xl p-3 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
@@ -848,9 +1022,36 @@ const LibraryView: React.FC = () => {
         </div>
       )}
 
+      {/* Locked Downloading File Warning Toast (Option B) */}
+      {lockedBookToast && !activeBook && (
+        <div className="fixed bottom-[calc(178px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[85] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <div className="bg-slate-900/95 text-white border border-amber-400/50 rounded-2xl p-3 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-black truncate text-white">
+                  Descargando «{lockedBookToast.title}» ({lockedBookToast.progress}%)
+                </p>
+                <p className="text-[11px] text-slate-300 truncate">
+                  Archivo bloqueado hasta que termine al 100%.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setLockedBookToast(null)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Global Floating Banner: Download Completed with [ Leer ahora ] */}
       {downloadCompleteToast && !activeBook && (
-        <div className="fixed bottom-[calc(160px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-[calc(178px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-2rem)] animate-in fade-in slide-in-from-bottom-3 duration-200">
           <div className="bg-slate-900/95 dark:bg-[#18191c]/95 text-white border border-emerald-500/60 rounded-2xl p-3 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
@@ -887,7 +1088,7 @@ const LibraryView: React.FC = () => {
 
       {/* Android Double-Back Exit Toast */}
       {showExitToast && (
-        <div className="fixed bottom-[calc(160px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[90] pointer-events-none transition-all duration-200">
+        <div className="fixed bottom-[calc(178px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[90] pointer-events-none transition-all duration-200">
           <div className="bg-slate-900/95 dark:bg-[#18191c]/95 text-white dark:text-zinc-100 border border-rose-300/40 dark:border-zinc-600/40 rounded-full px-5 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-200">
             <span className="w-2 h-2 rounded-full bg-rose-500 dark:bg-zinc-400 animate-ping" />
             <span>Presiona atrás nuevamente para salir</span>

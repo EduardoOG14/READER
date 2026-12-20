@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, BookOpen, Layers, SlidersHorizontal } from 'lucide-react';
+import { Play, BookOpen, Layers, SlidersHorizontal, Lock, Bell } from 'lucide-react';
 import type { Book } from '../types';
 
 export interface CoverOriginRect {
@@ -21,6 +21,8 @@ export interface ShelfItem {
   primaryBook?: Book;
   seriesName?: string;
   chapterCount?: number;
+  isLockedDownloading?: boolean;
+  newEpisodesCount?: number;
 }
 
 interface CurvedShelfViewProps {
@@ -28,6 +30,7 @@ interface CurvedShelfViewProps {
   onOpenBook?: (book: Book) => void;
   onOpenDetail?: (book: Book, originRect?: CoverOriginRect) => void;
   onOpenSeries?: (seriesName: string) => void;
+  onDownloadNewEpisodes?: (item: ShelfItem) => void;
   onActiveItemChange?: (item: ShelfItem, index: number) => void;
   onItemClick?: (item: ShelfItem, originRect?: CoverOriginRect) => void;
   onPlayClick?: (item: ShelfItem) => void;
@@ -45,6 +48,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
   onOpenBook,
   onOpenDetail,
   onOpenSeries,
+  onDownloadNewEpisodes,
   onActiveItemChange,
   onItemClick,
   onPlayClick,
@@ -494,7 +498,7 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
       className={`relative w-full overflow-hidden select-none touch-pan-y ${
         compact
           ? 'h-full min-h-[210px]'
-          : 'h-[calc(100vh-270px)] min-h-[340px] max-h-[660px]'
+          : 'h-[calc(100vh-290px)] min-h-[320px] max-h-[650px]'
       }`}
     >
       {/* Background Halftone Kanji Columns */}
@@ -638,6 +642,13 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
                     <span className="text-xs font-bold line-clamp-3 leading-tight">{item.title}</span>
                   </div>
                 )}
+                {item.isLockedDownloading && (
+                  <div className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center text-white p-2 text-center pointer-events-none">
+                    <Lock className="w-6 h-6 mb-1" />
+                    <span className="text-[11px] font-black">{item.progress}%</span>
+                    <span className="text-[9px] font-semibold opacity-90">Descargando...</span>
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -690,10 +701,18 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
           backgroundColor: 'rgba(236, 232, 224, 0.88)',
           color: 'var(--cobalt)',
         }}
-        title={`Abrir ${activeItem.title}`}
-        aria-label={`Leer ${activeItem.title}`}
+        title={
+          activeItem.isLockedDownloading
+            ? `Descargando (${activeItem.progress}%) — Bloqueado hasta completar`
+            : `Abrir ${activeItem.title}`
+        }
+        aria-label={activeItem.isLockedDownloading ? 'Descarga en curso' : `Leer ${activeItem.title}`}
       >
-        <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+        {activeItem.isLockedDownloading ? (
+          <Lock className="w-3.5 h-3.5" />
+        ) : (
+          <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+        )}
       </button>
 
       {/* Compact side navigation arrows when caption is handled externally (e.g. Catalog) */}
@@ -800,12 +819,14 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
               {activeItem.subtitle}
             </span>
             <span className="w-4 h-[1px]" style={{ backgroundColor: 'var(--cobalt)' }} />
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-center gap-2 flex-wrap">
               <span
                 className="text-[10.5px] font-semibold tracking-[0.08em] uppercase"
                 style={{ color: 'var(--ink)' }}
               >
-                {activeItem.yearOrMeta}
+                {activeItem.isLockedDownloading
+                  ? `🔒 DESCARGANDO ${activeItem.progress}% — BLOQUEADO HASTA 100%`
+                  : activeItem.yearOrMeta}
               </span>
               {activeItem.seriesName && onOpenSeries && (
                 <button
@@ -818,6 +839,17 @@ export const CurvedShelfView: React.FC<CurvedShelfViewProps> = ({
                   <span>Capítulos</span>
                 </button>
               )}
+              {activeItem.newEpisodesCount && activeItem.newEpisodesCount > 0 && onDownloadNewEpisodes ? (
+                <button
+                  type="button"
+                  onClick={() => onDownloadNewEpisodes(activeItem)}
+                  className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9.5px] font-black uppercase tracking-wider bg-amber-500 text-white shadow-xs cursor-pointer hover:opacity-90"
+                  title="Descargar nuevos episodios disponibles"
+                >
+                  <Bell className="w-2.5 h-2.5" />
+                  <span>{activeItem.newEpisodesCount} nuevos • Descargar</span>
+                </button>
+              ) : null}
             </div>
           </div>
         </div>

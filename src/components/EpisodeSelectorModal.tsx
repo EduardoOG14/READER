@@ -28,6 +28,7 @@ interface EpisodeSelectorModalProps {
   isOpen: boolean;
   onClose: () => void;
   onEnqueued?: (itemTitle: string, count: number) => void;
+  onUnavailable?: (itemId: string) => void;
 }
 
 export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
@@ -35,6 +36,7 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
   isOpen,
   onClose,
   onEnqueued,
+  onUnavailable,
 }) => {
   const { books, settings } = useApp();
   const [loading, setLoading] = useState(true);
@@ -93,8 +95,9 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
 
         if (!result || result.chapters.length === 0) {
           setErrorMsg(
-            `«${item.title}» no cuenta con episodios en español disponibles en las fuentes actuales.`
+            `«${item.title}» no cuenta con episodios completos disponibles en español en las fuentes actuales.`
           );
+          onUnavailable?.(item.id);
           return;
         }
 
@@ -116,12 +119,11 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
 
         setChapters(mapped);
 
-        // Pre-select new/missing chapters (or first 25 if large series)
+        // Pre-select ALL missing/available chapters so complete series downloads cleanly
         const pending = mapped.filter(c => !ownedChapterNums.has(c.chapter));
         const pool = pending.length > 0 ? pending : mapped;
-        const toSelect = pool.length <= 35 ? pool : pool.slice(0, 25);
         const initialSelected = new Set<number>();
-        toSelect.forEach(c => initialSelected.add(c.chapter));
+        pool.forEach(c => initialSelected.add(c.chapter));
         setSelectedNums(initialSelected);
       })
       .catch(err => {
@@ -206,14 +208,7 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
   };
 
   const handleDownloadSelected = () => {
-    if (!item) return;
-
-    if (chapters.length === 0) {
-      downloadQueue.enqueue(item, undefined, packagingMode);
-      onEnqueued?.(item.title, 1);
-      onClose();
-      return;
-    }
+    if (!item || chapters.length === 0) return;
 
     const selectedList = chapters.filter(c => selectedNums.has(c.chapter));
     if (selectedList.length === 0) return;
@@ -312,16 +307,15 @@ export const EpisodeSelectorModal: React.FC<EpisodeSelectorModalProps> = ({
                   {errorMsg}
                 </p>
                 <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed max-w-md mx-auto">
-                  Puedes descargar el tomo introductorio en español con la portada oficial en HD, ficha completa y prólogo traducido.
+                  Solo se descargan obras con capítulos reales completos en español. Prueba otra fuente o busca otra edición.
                 </p>
               </div>
 
               <button
-                onClick={handleDownloadSelected}
-                className="py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 text-white font-bold text-xs shadow-xs hover:from-rose-600 hover:to-pink-600 cursor-pointer transition-all inline-flex items-center gap-1.5"
+                onClick={onClose}
+                className="py-2.5 px-5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs shadow-xs cursor-pointer transition-all inline-flex items-center gap-1.5"
               >
-                <Download className="w-4 h-4" />
-                <span>Descargar Tomo Introductorio en Español</span>
+                <span>Volver al catálogo</span>
               </button>
             </div>
           ) : (

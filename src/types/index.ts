@@ -46,6 +46,12 @@ export interface Book {
   providerId?: string; // Source provider ID (e.g. 'mangadex', 'olympus', 'm440')
   sourceId?: string; // Provider-specific manga ID or slug
   chapterNumber?: number; // Chapter number when saved individually
+  isDownloading?: boolean; // True while individual file is still downloading (locked until 100%)
+  downloadProgress?: number; // 0 to 100 while downloading
+  downloadStatusMessage?: string; // Live progress text while locked
+  downloadQueueId?: string; // Linked queue item ID
+  newEpisodesCount?: number; // Detected pending new episodes count
+  lastEpisodeCheckAt?: number; // Timestamp of last automatic update check
 }
 
 export type ThemeMode = 'editorial' | 'light';

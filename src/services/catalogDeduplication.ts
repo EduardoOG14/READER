@@ -112,11 +112,13 @@ export function mergeAndDeduplicateCatalog(
     const dynMatch = cleanDynamic.find(dyn => areCatalogItemsDuplicate(baseItem, dyn));
 
     if (dynMatch) {
-      // Upgrade baseItem with authentic full EPUB createFile & cover from Gutenberg
+      // Upgrade baseItem with authentic full EPUB createFile, epubUrl & cover from Gutenberg
       merged.push({
         ...baseItem,
         id: dynMatch.id, // Direct Gutenberg ID for background download queue tracking
         coverUrl: dynMatch.coverUrl || baseItem.coverUrl,
+        epubUrl: dynMatch.epubUrl || baseItem.epubUrl,
+        gutenbergId: dynMatch.gutenbergId || baseItem.gutenbergId,
         createFile: dynMatch.createFile || baseItem.createFile,
         badgeText: 'LIBRO COMPLETO EN ESPAÑOL',
       });
@@ -144,6 +146,7 @@ export function isBookOwned(catalogItem: CatalogItem, ownedBooks: Book[]): Book 
   if (!catalogKey) return undefined;
 
   return ownedBooks.find(b => {
+    if (b.isDownloading) return false;
     // Exact ID or provider sourceId match
     if (b.id === catalogItem.id) return true;
     if (catalogItem.sourceId && b.sourceId === catalogItem.sourceId) return true;

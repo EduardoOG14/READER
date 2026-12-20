@@ -39,8 +39,8 @@ export const CategoryBar: React.FC<CategoryBarProps> = ({ onOpenCategoryManager 
   };
 
   return (
-    <div className="py-2 px-3 sm:px-4 overflow-x-auto no-scrollbar flex items-center gap-1.5 border-t border-[#fecdd9]/70 bg-[#fff5f8]/95 backdrop-blur-md transition-colors shrink-0">
-      <div className="flex items-center gap-1.5 min-w-max mx-auto sm:mx-0">
+    <div className="py-2.5 px-3 sm:px-4 overflow-x-auto no-scrollbar flex items-center gap-2 border-t border-[#fecdd9]/70 bg-[#fff5f8]/95 backdrop-blur-md transition-colors shrink-0">
+      <div className="flex items-center gap-2 min-w-max mx-auto sm:mx-0">
         {categories.map(category => {
           const isSelected = selectedCategoryId === category.id;
           const count = getBookCount(category.id);
@@ -51,7 +51,7 @@ export const CategoryBar: React.FC<CategoryBarProps> = ({ onOpenCategoryManager 
               key={category.id}
               type="button"
               onClick={() => setSelectedCategoryId(category.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all select-none active:scale-95 cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-extrabold transition-all select-none active:scale-95 cursor-pointer ${
                 isSelected
                   ? 'bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-sm shadow-rose-500/25 font-black'
                   : 'bg-white/90 hover:bg-[#ffe4ec] text-[#881337] border border-[#fecdd9]/70'
@@ -59,7 +59,7 @@ export const CategoryBar: React.FC<CategoryBarProps> = ({ onOpenCategoryManager 
             >
               <span>{label}</span>
               <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${
+                className={`text-[11px] px-2 py-0.5 rounded-full font-black ${
                   isSelected
                     ? 'bg-white/25 text-white'
                     : 'bg-[#ffe4ec] text-[#9f1239]'
@@ -75,10 +75,10 @@ export const CategoryBar: React.FC<CategoryBarProps> = ({ onOpenCategoryManager 
         <button
           type="button"
           onClick={onOpenCategoryManager}
-          className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-black text-[#9f1239] hover:text-[#4c0519] hover:bg-[#ffe4ec] border border-dashed border-[#fda4bb] transition-all active:scale-95 cursor-pointer"
+          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-black text-[#9f1239] hover:text-[#4c0519] hover:bg-[#ffe4ec] border border-dashed border-[#fda4bb] transition-all active:scale-95 cursor-pointer"
           title="Crear o editar carpetas"
         >
-          <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
+          <Plus className="w-4 h-4 stroke-[2.8]" />
           <span>Carpetas</span>
         </button>
       </div>

@@ -71,6 +71,10 @@ export function convertGutenbergToCatalogItem(raw: GutenbergBookRaw): CatalogIte
 
   const cleanTitle = raw.title.replace(/\s*\([^)]*\)/g, '').trim();
   const grad = getGradientFromTitle(cleanTitle);
+  const epubUrl =
+    raw.formats['application/epub+zip'] ||
+    raw.formats['application/epub+zip; charset=utf-8'] ||
+    `https://www.gutenberg.org/ebooks/${raw.id}.epub3.images`;
 
   return {
     id: `cat-gut-${raw.id}`,
@@ -85,25 +89,21 @@ export function convertGutenbergToCatalogItem(raw: GutenbergBookRaw): CatalogIte
     coverGradient: grad,
     badgeText: 'LIBRO COMPLETO EN ESPAÑOL',
     coverUrl,
+    gutenbergId: raw.id,
+    epubUrl,
     createFile: async onProgress => {
       onProgress?.('Conectando con Project Gutenberg...', 15);
-      const epubUrl =
-        raw.formats['application/epub+zip'] ||
-        raw.formats['application/epub+zip; charset=utf-8'] ||
-        `https://www.gutenberg.org/ebooks/${raw.id}.epub3.images`;
-
       onProgress?.('Descargando libro íntegro (EPUB)...', 40);
       let blob: Blob | null = null;
       try {
-        blob = await httpGetBlob(epubUrl, { timeoutMs: 30000 });
+        blob = await httpGetBlob(epubUrl, { timeoutMs: 40000 });
       } catch {
-        // Fallback to no-images epub
         const fallbackUrl = `https://www.gutenberg.org/ebooks/${raw.id}.epub.noimages`;
-        blob = await httpGetBlob(fallbackUrl, { timeoutMs: 30000 });
+        blob = await httpGetBlob(fallbackUrl, { timeoutMs: 40000 });
       }
 
-      if (!blob || blob.size < 1000) {
-        throw new Error(`No se pudo descargar el archivo EPUB para «${cleanTitle}».`);
+      if (!blob || blob.size < 4000) {
+        throw new Error(`No se pudo descargar el EPUB completo para «${cleanTitle}».`);
       }
 
       onProgress?.('Libro recibido, guardando...', 90);

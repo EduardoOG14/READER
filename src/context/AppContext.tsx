@@ -17,6 +17,7 @@ import {
 import { importBookFile } from '../services/bookImporter';
 import { loadDemoContent } from '../services/sampleData';
 import { SPANISH_CATALOG } from '../services/catalogData';
+import { downloadQueue } from '../services/downloadQueue';
 import {
   isMockCover,
   fetchOfficialCoverUrl,
@@ -217,6 +218,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } catch (err) {
           console.error('Error loading settings:', err);
         }
+
+        // 5. Sync any completed or running native Android background downloads
+        await downloadQueue.syncNativeCompletedBooks().catch(() => {});
       } finally {
         setIsLoading(false);
       }
@@ -250,6 +254,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Reader methods
   const openReader = (book: Book) => {
+    if (book.isDownloading) {
+      window.dispatchEvent(
+        new CustomEvent('reader-locked-book', {
+          detail: {
+            title: book.title,
+            progress: book.downloadProgress || 0,
+            message: book.downloadStatusMessage,
+          },
+        })
+      );
+      return;
+    }
     // update lastReadDate
     const updatedBook = { ...book, lastReadDate: Date.now() };
     saveBook(updatedBook);
@@ -569,6 +585,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshLibrary = async (): Promise<{ verifiedFiles: number; totalBooks: number }> => {
     try {
+      await downloadQueue.syncNativeCompletedBooks().catch(() => {});
       const { books: verifiedBooks, verifiedFiles } = await verifyAndRefreshLibrary();
       setBooks(verifiedBooks);
       const cats = await getAllCategories();

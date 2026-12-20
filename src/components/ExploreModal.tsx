@@ -23,9 +23,11 @@ import {
   ALL_PROVIDERS,
   getProvider,
   providerResultToCatalogItem,
+  resolveChaptersForCatalogItem,
   searchAllProviders,
 } from '../services/providers/providerRegistry';
 import type { ProviderId } from '../services/providers/types';
+import type { ChapterInfo } from '../services/mangaUpdateService';
 import { CatalogCoverImage } from './CatalogCoverImage';
 import { EpisodeSelectorModal } from './EpisodeSelectorModal';
 import { DownloadCenterModal } from './DownloadCenterModal';
@@ -38,7 +40,7 @@ interface ExploreModalProps {
 }
 
 type CategoryFilter = 'todos' | 'libros' | 'manga' | 'manhwa' | 'romance';
-type SourceFilter = 'all' | 'curated' | ProviderId;
+type SourceFilter = 'all' | ProviderId;
 type CatalogViewMode = '3d' | 'list';
 
 export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) => {
@@ -73,25 +75,39 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
   const [isOnlineSearching, setIsOnlineSearching] = useState(false);
   const [activeShelfIndex, setActiveShelfIndex] = useState(0);
   const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
+  const [unavailableIds, setUnavailableIds] = useState<Set<string>>(new Set());
+  const [resolvingItemId, setResolvingItemId] = useState<string | null>(null);
 
   useEffect(() => {
     downloadQueue.setRefreshHandler(refreshLibrary);
     return downloadQueue.subscribe(state => setQueueState(state));
   }, [refreshLibrary]);
 
-  // Load top Project Gutenberg Spanish books + popular MangaDex/Olympus Spanish titles when opening explore
+  // Load real downloadable books (Project Gutenberg) + live Spanish Manga/Manhwa providers when opening explore
   useEffect(() => {
     if (!isOpen) return;
-    gutenbergService.getTopSpanishBooks().then(res => {
-      if (res.books && res.books.length > 0) {
-        setGutenbergBooks(res.books);
-      }
-    });
+    if (gutenbergBooks.length === 0) {
+      Promise.allSettled([
+        gutenbergService.getTopSpanishBooks(1),
+        gutenbergService.getTopSpanishBooks(2),
+      ]).then(results => {
+        const merged: CatalogItem[] = [];
+        for (const r of results) {
+          if (r.status === 'fulfilled' && r.value.books?.length) {
+            merged.push(...r.value.books);
+          }
+        }
+        if (merged.length > 0) {
+          setGutenbergBooks(merged);
+        }
+      });
+    }
 
     if (providerCatalog.length === 0) {
       Promise.allSettled([
         getProvider('mangadex').browsePopular(1, false),
         getProvider('olympus').browsePopular(1, false),
+        getProvider('m440').browsePopular(1, false),
       ]).then(results => {
         const items: CatalogItem[] = [];
         for (const r of results) {
@@ -116,7 +132,7 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     setSourceFilter(nextSource);
     setDisplayLimit(PAGE_SIZE);
     setActiveShelfIndex(0);
-    if (nextSource !== 'all' && nextSource !== 'curated') {
+    if (nextSource !== 'all') {
       setIsOnlineSearching(true);
       try {
         const provider = getProvider(nextSource);
@@ -165,7 +181,7 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
           );
         }
 
-        if (activeCategory !== 'libros' && sourceFilter !== 'curated') {
+        if (activeCategory !== 'libros') {
           const pFilter = sourceFilter === 'all' ? 'all' : sourceFilter;
           tasks.push(
             searchAllProviders(filterQuery, { lang, providerFilter: pFilter, promptOnChallenge: false })
@@ -207,19 +223,19 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  // Full unified catalog (Pre-curated + Project Gutenberg + Multi-source Manga providers)
+  // Full unified catalog (Verified Gutenberg EPUBs + Live Multi-source Manga/Manhwa providers only)
   const fullCatalog = useMemo(() => {
-    const baseMerged = mergeAndDeduplicateCatalog(SPANISH_CATALOG, gutenbergBooks);
-    if (sourceFilter === 'curated') {
-      return baseMerged;
-    }
+    const baseBooks = mergeAndDeduplicateCatalog(SPANISH_CATALOG, gutenbergBooks);
+    let combined: CatalogItem[];
     if (sourceFilter !== 'all') {
-      return providerCatalog.filter(i => i.providerId === sourceFilter);
+      combined = providerCatalog.filter(i => i.providerId === sourceFilter);
+    } else {
+      const seenIds = new Set(baseBooks.map(i => i.id));
+      const extras = providerCatalog.filter(i => !seenIds.has(i.id));
+      combined = [...baseBooks, ...extras];
     }
-    const seenIds = new Set(baseMerged.map(i => i.id));
-    const extras = providerCatalog.filter(i => !seenIds.has(i.id));
-    return [...baseMerged, ...extras];
-  }, [gutenbergBooks, providerCatalog, sourceFilter]);
+    return combined.filter(i => !unavailableIds.has(i.id));
+  }, [gutenbergBooks, providerCatalog, sourceFilter, unavailableIds]);
 
   const getOwnedBook = useCallback(
     (item: CatalogItem): Book | undefined => {
@@ -343,6 +359,63 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
   const handleDownloadBook = (item: CatalogItem) => {
     downloadQueue.enqueue(item);
     showToast(`«${item.title}» añadido al Centro de Descargas.`);
+  };
+
+  const handleDownloadAllChapters = async (item: CatalogItem) => {
+    if (resolvingItemId) return;
+    setResolvingItemId(item.id);
+    try {
+      const lang = settings.preferredLanguage || 'es';
+      const result = await resolveChaptersForCatalogItem(item, lang);
+      if (!result || result.chapters.length === 0) {
+        setUnavailableIds(prev => {
+          const next = new Set(prev);
+          next.add(item.id);
+          return next;
+        });
+        showToast(`«${item.title}» no tiene episodios completos disponibles en español.`);
+        return;
+      }
+
+      const ownedNums = new Set<number>();
+      const normTitle = item.title.trim().toLowerCase();
+      for (const b of books) {
+        if (!b.isDownloading && b.series?.trim().toLowerCase() === normTitle && b.chapterNumber !== undefined) {
+          ownedNums.add(b.chapterNumber);
+        }
+      }
+
+      const allMapped: ChapterInfo[] = result.chapters.map(c => ({
+        id: c.id,
+        chapter: c.chapter,
+        title: c.title || `Capítulo ${c.chapter}`,
+        pages: c.pages,
+        providerId: c.providerId,
+        mangaId: c.mangaId,
+        volume: c.volume,
+        url: c.url,
+        referer: c.referer,
+        scanlationGroup: c.scanlationGroup,
+        qualityScore: c.qualityScore,
+        language: c.language,
+      }));
+
+      const missing = allMapped.filter(c => !ownedNums.has(c.chapter));
+      const toQueue = missing.length > 0 ? missing : allMapped;
+
+      downloadQueue.enqueue(
+        { ...item, providerId: result.providerId, sourceId: result.sourceManga.id },
+        toQueue,
+        settings.mangaPackagingMode || 'per-chapter'
+      );
+      showToast(
+        `Descargando «${item.title}» (${toQueue.length} ${toQueue.length === 1 ? 'episodio' : 'episodios'}). Podrás leer cada capítulo apenas termine.`
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Error al obtener episodios disponibles.');
+    } finally {
+      setResolvingItemId(null);
+    }
   };
 
   const handleReadOwnedBook = (ownedBook: Book) => {
@@ -590,15 +663,9 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                           </button>
                         )}
                       </>
-                    ) : (
+                    ) : activeCatalogItem.category === 'libros' ? (
                       <button
-                        onClick={() => {
-                          if (activeCatalogItem.category === 'libros') {
-                            handleDownloadBook(activeCatalogItem);
-                          } else {
-                            setSelectedMangaForEpisodes(activeCatalogItem);
-                          }
-                        }}
+                        onClick={() => handleDownloadBook(activeCatalogItem)}
                         disabled={activeIsQueued}
                         className="w-full py-2.5 sm:py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white font-black text-xs sm:text-sm shadow-md active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                       >
@@ -612,18 +679,48 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                             <Loader2 className="w-4 h-4 animate-spin opacity-75" />
                             <span>En cola de descargas...</span>
                           </>
-                        ) : activeCatalogItem.category === 'libros' ? (
-                          <>
-                            <Download className="w-4 h-4 stroke-[2.4]" />
-                            <span>Descargar libro gratis</span>
-                          </>
                         ) : (
                           <>
                             <Download className="w-4 h-4 stroke-[2.4]" />
-                            <span>Elegir episodios y descargar</span>
+                            <span>Descargar libro completo</span>
                           </>
                         )}
                       </button>
+                    ) : (
+                      <div className="w-full flex flex-wrap items-center gap-2">
+                        <button
+                          onClick={() => handleDownloadAllChapters(activeCatalogItem)}
+                          disabled={activeIsQueued || resolvingItemId === activeCatalogItem.id}
+                          className="flex-1 min-w-[170px] py-2.5 sm:py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white font-black text-xs sm:text-sm shadow-md active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                        >
+                          {activeIsDownloading ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                              <span>Descargando ({queueState.activeItem?.progressPercent}%)...</span>
+                            </>
+                          ) : activeIsPending || resolvingItemId === activeCatalogItem.id ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin opacity-75" />
+                              <span>Preparando episodios...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Download className="w-4 h-4 stroke-[2.4]" />
+                              <span>Descargar todos los episodios</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          onClick={() => setSelectedMangaForEpisodes(activeCatalogItem)}
+                          disabled={activeIsQueued}
+                          className="py-2.5 sm:py-3 px-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          title="Elegir episodios específicos"
+                        >
+                          <List className="w-4 h-4" />
+                          <span>Elegir</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -722,15 +819,9 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                               <span>Leer</span>
                             </button>
                           </div>
-                        ) : (
+                        ) : item.category === 'libros' ? (
                           <button
-                            onClick={() => {
-                              if (item.category === 'libros') {
-                                handleDownloadBook(item);
-                              } else {
-                                setSelectedMangaForEpisodes(item);
-                              }
-                            }}
+                            onClick={() => handleDownloadBook(item)}
                             disabled={isQueued}
                             className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white font-bold text-xs shadow-xs active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                           >
@@ -744,18 +835,47 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                                 <Loader2 className="w-4 h-4 animate-spin opacity-60" />
                                 <span>En cola de descargas...</span>
                               </>
-                            ) : item.category === 'libros' ? (
-                              <>
-                                <Download className="w-4 h-4 stroke-[2.2]" />
-                                <span>Descargar libro</span>
-                              </>
                             ) : (
                               <>
                                 <Download className="w-4 h-4 stroke-[2.2]" />
-                                <span>Descargar episodios</span>
+                                <span>Descargar completo</span>
                               </>
                             )}
                           </button>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => handleDownloadAllChapters(item)}
+                              disabled={isQueued || resolvingItemId === item.id}
+                              className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white font-bold text-xs shadow-xs active:scale-98 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              {isItemActive ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span>{queueState.activeItem?.progressPercent}%</span>
+                                </>
+                              ) : isItemPending || resolvingItemId === item.id ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin opacity-70" />
+                                  <span>Preparando...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Download className="w-3.5 h-3.5 stroke-[2.2]" />
+                                  <span>Descargar todo</span>
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              onClick={() => setSelectedMangaForEpisodes(item)}
+                              disabled={isQueued}
+                              className="py-2.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 font-bold text-xs cursor-pointer disabled:opacity-50"
+                              title="Elegir episodios"
+                            >
+                              <List className="w-4 h-4" />
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -790,21 +910,21 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
       </div>
 
       {/* Bottom Ergonomic Search & Filters Dock */}
-      <div className="shrink-0 bg-[#fff5f8]/95 backdrop-blur-xl border-t border-rose-200/80 px-3 sm:px-6 py-2 z-20">
-        <div className="max-w-6xl mx-auto space-y-1.5">
+      <div className="shrink-0 bg-[#fff5f8]/95 backdrop-blur-xl border-t border-rose-200/80 px-3 sm:px-6 py-3 z-20">
+        <div className="max-w-6xl mx-auto space-y-2.5">
           {/* Search Input */}
           <div className="relative">
-            <Search className="w-4 h-4 text-rose-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4.5 h-4.5 text-rose-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={filterQuery}
               onChange={handleQueryChange}
               placeholder="Buscar libro, manga, manhwa o autor..."
-              className="w-full pl-10 pr-9 py-1.5 text-xs bg-white/90 border border-rose-200/80 rounded-2xl outline-none text-[#4c0519] placeholder-rose-400/70 font-bold focus:ring-2 focus:ring-rose-400/30 transition-all"
+              className="w-full pl-11 pr-10 py-2.5 sm:py-3 text-sm bg-white/90 border border-rose-200/80 rounded-2xl outline-none text-[#4c0519] placeholder-rose-400/70 font-bold focus:ring-2 focus:ring-rose-400/30 transition-all"
             />
             {isOnlineSearching && (
-              <div className={`absolute ${filterQuery ? 'right-9' : 'right-3'} top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] text-rose-500 font-semibold pointer-events-none`}>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <div className={`absolute ${filterQuery ? 'right-10' : 'right-3.5'} top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-xs text-rose-500 font-semibold pointer-events-none`}>
+                <Loader2 className="w-4 h-4 animate-spin" />
                 <span className="hidden sm:inline">Buscando...</span>
               </div>
             )}
@@ -815,28 +935,27 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
                   setDisplayLimit(PAGE_SIZE);
                   setActiveShelfIndex(0);
                 }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-rose-400 hover:text-rose-600 cursor-pointer"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-rose-400 hover:text-rose-600 cursor-pointer"
               >
-                <X className="w-3.5 h-3.5 stroke-[2.5]" />
+                <X className="w-4 h-4 stroke-[2.5]" />
               </button>
             )}
           </div>
 
           {/* Sources Strip */}
           {activeCategory !== 'libros' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px]">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar text-xs">
               <span className="flex items-center gap-1 text-[#881337]/75 font-bold shrink-0 pr-1">
-                <Globe className="w-3 h-3" /> Fuentes:
+                <Globe className="w-3.5 h-3.5" /> Fuentes:
               </span>
               {[
                 { id: 'all', label: 'Todas' },
-                { id: 'curated', label: 'Catálogo Base' },
                 ...ALL_PROVIDERS.map(p => ({ id: p.id, label: p.name })),
               ].map(src => (
                 <button
                   key={src.id}
                   onClick={() => handleSourceFilterChange(src.id as SourceFilter)}
-                  className={`px-2.5 py-0.5 rounded-lg font-bold transition-all shrink-0 cursor-pointer border ${
+                  className={`px-3 py-1.5 rounded-xl font-bold transition-all shrink-0 cursor-pointer border ${
                     sourceFilter === src.id
                       ? 'bg-rose-500 text-white border-transparent shadow-2xs'
                       : 'bg-white/80 text-[#4c0519] border-rose-200/70 hover:bg-rose-50'
@@ -849,7 +968,7 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
           )}
 
           {/* Category Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar text-xs sm:text-[13px]">
             {[
               { id: 'todos', label: `🌟 Todos (${categoryCounts.todos})` },
               { id: 'libros', label: `📚 Libros (${categoryCounts.libros})` },
@@ -860,7 +979,7 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
               <button
                 key={tab.id}
                 onClick={() => handleCategoryChange(tab.id as CategoryFilter)}
-                className={`px-3 py-1 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
+                className={`px-3.5 py-2 rounded-xl font-black transition-all shrink-0 cursor-pointer ${
                   activeCategory === tab.id
                     ? 'bg-rose-500 text-white shadow-xs'
                     : 'bg-white/80 text-[#881337] border border-rose-200/70 hover:bg-rose-100 font-bold'
@@ -880,6 +999,13 @@ export const ExploreModal: React.FC<ExploreModalProps> = ({ isOpen, onClose }) =
         onClose={() => setSelectedMangaForEpisodes(null)}
         onEnqueued={(title, count) =>
           showToast(`«${title}» (${count} eps) añadido al Centro de Descargas.`)
+        }
+        onUnavailable={itemId =>
+          setUnavailableIds(prev => {
+            const next = new Set(prev);
+            next.add(itemId);
+            return next;
+          })
         }
       />
 

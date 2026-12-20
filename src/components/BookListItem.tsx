@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { MoreVertical, BookOpen, Check } from 'lucide-react';
+import { MoreVertical, BookOpen, Check, Lock, Bell, Download } from 'lucide-react';
 import type { Book } from '../types';
 import type { CoverOriginRect } from './CurvedShelfView';
 
@@ -7,9 +7,17 @@ interface BookListItemProps {
   book: Book;
   onOpenDetails: (book: Book, originRect?: CoverOriginRect) => void;
   onRead?: (book: Book) => void;
+  newEpisodesCount?: number;
+  onDownloadNewEpisodes?: () => void;
 }
 
-export const BookListItem: React.FC<BookListItemProps> = ({ book, onOpenDetails, onRead }) => {
+export const BookListItem: React.FC<BookListItemProps> = ({
+  book,
+  onOpenDetails,
+  onRead,
+  newEpisodesCount,
+  onDownloadNewEpisodes,
+}) => {
   const thumbRef = useRef<HTMLDivElement>(null);
 
   const openDetailsWithOrigin = () => {
@@ -65,11 +73,17 @@ export const BookListItem: React.FC<BookListItemProps> = ({ book, onOpenDetails,
           <img
             src={book.coverUrl}
             alt={book.title}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+            className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 ${book.isDownloading ? 'opacity-55' : ''}`}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center">
             <BookOpen className="w-6 h-6 text-rose-300 dark:text-zinc-400" />
+          </div>
+        )}
+        {book.isDownloading && (
+          <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center text-white">
+            <Lock className="w-4 h-4 mb-0.5" />
+            <span className="text-[9px] font-black">{book.downloadProgress || 0}%</span>
           </div>
         )}
       </div>
@@ -90,9 +104,27 @@ export const BookListItem: React.FC<BookListItemProps> = ({ book, onOpenDetails,
         </div>
 
         <p className="text-[11px] text-[#881337]/75 dark:text-zinc-400 truncate mt-0.5 font-medium">
-          {book.author ? `${book.author} • ` : ''}
-          {book.totalPages} páginas • {formatFileSize(book.fileSize)}
+          {book.isDownloading
+            ? book.downloadStatusMessage || 'Descargando archivo completo...'
+            : `${book.author ? `${book.author} • ` : ''}${book.totalPages} páginas • ${formatFileSize(book.fileSize)}`}
         </p>
+
+        {newEpisodesCount && newEpisodesCount > 0 ? (
+          <button
+            type="button"
+            onClick={e => {
+              e.stopPropagation();
+              onDownloadNewEpisodes?.();
+            }}
+            className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-800 text-[10px] font-black cursor-pointer hover:bg-amber-500/25"
+          >
+            <Bell className="w-3 h-3 text-amber-600" />
+            <span>
+              {newEpisodesCount} {newEpisodesCount === 1 ? 'nuevo episodio' : 'nuevos episodios'}
+            </span>
+            <Download className="w-3 h-3 ml-0.5" />
+          </button>
+        ) : null}
 
         {/* Rating and Tags */}
         {(book.rating || (book.tags && book.tags.length > 0)) && (
@@ -127,13 +159,21 @@ export const BookListItem: React.FC<BookListItemProps> = ({ book, onOpenDetails,
           <div className="flex-1 h-1.5 bg-rose-100 dark:bg-zinc-800 rounded-full overflow-hidden max-w-48">
             <div
               className={`h-full rounded-full transition-all ${
-                isCompleted ? 'bg-emerald-500' : 'bg-gradient-to-r from-rose-500 to-pink-500 dark:from-zinc-300 dark:to-zinc-100'
+                book.isDownloading
+                  ? 'bg-rose-500 animate-pulse'
+                  : isCompleted
+                  ? 'bg-emerald-500'
+                  : 'bg-gradient-to-r from-rose-500 to-pink-500 dark:from-zinc-300 dark:to-zinc-100'
               }`}
-              style={{ width: `${book.progress}%` }}
+              style={{ width: `${book.isDownloading ? book.downloadProgress || 5 : book.progress}%` }}
             />
           </div>
           <span className="text-[10px] sm:text-[11px] font-semibold text-[#881337]/80 dark:text-zinc-400">
-            {isCompleted ? (
+            {book.isDownloading ? (
+              <span className="flex items-center gap-1 text-rose-600 font-bold">
+                <Lock className="w-3 h-3" /> {book.downloadProgress || 0}%
+              </span>
+            ) : isCompleted ? (
               <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold">
                 <Check className="w-3 h-3 stroke-[3]" /> Leído
               </span>

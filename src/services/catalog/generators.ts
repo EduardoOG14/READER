@@ -7,7 +7,7 @@ import {
   createMangaTankobonCoverSvg,
   normalizeSearchTitle,
 } from '../coverFetcher';
-import { httpGetJson, httpGetBlob, httpGetText } from '../httpClient';
+import { httpGetJson, httpGetBlob } from '../httpClient';
 import { createOptimizedThumbnail } from '../../utils/thumbnail';
 import { findBestMangaDexManga } from '../mangaSearchService';
 
@@ -357,9 +357,9 @@ export async function fetchMangaDexOnlineData(
 export async function generateMangaCbz(
   title: string,
   author: string,
-  pagesData: ComicPanelData[],
+  _pagesData: ComicPanelData[],
   category: 'manga' | 'manhwa' | 'comics' | 'romance' = 'manga',
-  description?: string
+  _description?: string
 ): Promise<File> {
   const zip = new JSZip();
 
@@ -391,33 +391,13 @@ export async function generateMangaCbz(
     zip.file('000_portada.svg', coverSvg);
   }
 
-  // 2. Story Pages
-  if (onlineData.pages && onlineData.pages.length > 0) {
-    // Real scanned pages from MangaDex!
-    for (const p of onlineData.pages) {
-      zip.file(p.name, p.blob);
-    }
-  } else {
-    // Authentic illustrated manga story package (20 full narrative pages)
-    const splashSvg = createMangaSplashPageSvg(title, author, category, description || pagesData[0]?.panelText);
-    zip.file('001_portadilla.svg', splashSvg);
+  // 2. Story Pages (Strictly real scanned pages; never generate 9-page dummy SVGs)
+  if (!onlineData.pages || onlineData.pages.length === 0) {
+    throw new Error(`No hay episodios reales disponibles en español para «${title}».`);
+  }
 
-    const totalStoryPages = pagesData.length;
-    for (let i = 0; i < pagesData.length; i++) {
-      const p = pagesData[i];
-      const storySvg = createMangaStoryPageSvg(
-        title,
-        author,
-        i + 1,
-        totalStoryPages,
-        p.chapter,
-        p.scene,
-        p.dialogue,
-        p.panelText,
-        category
-      );
-      zip.file(`page_${String(i + 2).padStart(3, '0')}.svg`, storySvg);
-    }
+  for (const p of onlineData.pages) {
+    zip.file(p.name, p.blob);
   }
 
   const blob = await zip.generateAsync({ type: 'blob' });
@@ -426,9 +406,9 @@ export async function generateMangaCbz(
 }
 
 // ==========================================
-// 8. Public-Domain Gutenberg Spanish Classics Map
+// 8. Public-Domain Gutenberg Spanish Classics Map (Verified Full EPUBs)
 // ==========================================
-const GUTENBERG_MAP: Record<string, number> = {
+export const GUTENBERG_MAP: Record<string, number> = {
   'don quijote de la mancha': 2000,
   'don quijote': 2000,
   'lazarillo de tormes': 320,
@@ -451,7 +431,7 @@ const GUTENBERG_MAP: Record<string, number> = {
   'dona barbara': 67211,
 };
 
-async function fetchGutenbergChapters(title: string): Promise<BookChapterData[] | null> {
+export function findVerifiedGutenbergId(title: string): number | undefined {
   const norm = (s: string) =>
     s
       .toLowerCase()
@@ -461,304 +441,74 @@ async function fetchGutenbergChapters(title: string): Promise<BookChapterData[] 
       .trim();
 
   const normTitle = norm(title);
-  let gutenbergId: number | undefined;
-
   for (const [key, id] of Object.entries(GUTENBERG_MAP)) {
     if (normTitle.includes(key) || key.includes(normTitle)) {
-      gutenbergId = id;
-      break;
+      return id;
     }
   }
-
-  if (!gutenbergId) return null;
-
-  try {
-    notifyDownloadProgress(title, 'Descargando obra completa desde Project Gutenberg...', 20);
-    const url = `https://www.gutenberg.org/cache/epub/${gutenbergId}/pg${gutenbergId}.txt`;
-    const rawText = await httpGetText(url, { timeoutMs: 35000 });
-    if (rawText.length < 5000) return null;
-
-    notifyDownloadProgress(title, 'Estructurando capítulos de la obra completa...', 60);
-
-    // Split text into chapters using chapter headings
-    const chapterRegex = /(?:^|\n)(?:CAP[ÍI]TULO|Cap[íi]tulo)\s+([IVXLCDM\d]+|[a-zñáéíóú]+)[\s.:—-]+([^\n]*)/gi;
-    const matches = [...rawText.matchAll(chapterRegex)];
-
-    if (matches.length >= 3) {
-      const chapters: BookChapterData[] = [];
-      for (let i = 0; i < matches.length; i++) {
-        const start = matches[i].index! + matches[i][0].length;
-        const end = i + 1 < matches.length ? matches[i + 1].index! : rawText.length;
-        const heading = matches[i][0].trim();
-        const content = rawText.slice(start, end).trim();
-
-        // Limit individual chapter size to avoid DOM overload
-        if (content.length > 50) {
-          chapters.push({
-            title: heading.slice(0, 120),
-            content: content.slice(0, 80000), // Max 80k chars per chapter
-          });
-        }
-      }
-      if (chapters.length >= 3) {
-        return chapters;
-      }
-    }
-  } catch (e) {
-    console.warn('[Gutenberg] Error fetching book text:', e);
-  }
-
-  return null;
+  return undefined;
 }
 
 // ==========================================
-// 9. EPUB Book File Generator (Full Editions & Official Covers)
+// 9. EPUB Book File Generator (Real Full Editions Only)
 // ==========================================
 export async function generateBookFile(
   title: string,
-  author: string,
-  fallbackChapters: BookChapterData[]
+  _author: string,
+  _fallbackChapters?: BookChapterData[],
+  explicitGutenbergId?: number
 ): Promise<File> {
   const safeTitle = title.replace(/[\\/:*?"<>|]/g, '').trim();
-  const safeId = title.replace(/[^a-zA-Z0-9_-]/g, '_');
+  let gutenbergId = explicitGutenbergId || findVerifiedGutenbergId(title);
 
-  notifyDownloadProgress(title, 'Buscando portada oficial...', 15);
-
-  // 1. Fetch real official cover from OpenLibrary / Google Books
-  let coverBlob: Blob | null = null;
-  const officialCoverUrl = await fetchOfficialCoverUrl(title, author, 'libros');
-  if (officialCoverUrl) {
-    coverBlob = await fetchCoverBlob(officialCoverUrl);
+  // If not in local verified map, query Gutendex in Spanish for a real full EPUB
+  if (!gutenbergId) {
+    try {
+      notifyDownloadProgress(title, 'Buscando edición completa en Project Gutenberg...', 15);
+      const res = await httpGetJson(
+        `https://gutendex.com/books/?languages=es&search=${encodeURIComponent(title)}`,
+        { timeoutMs: 12000 }
+      );
+      const candidate = (res?.results || []).find(
+        (b: any) =>
+          b.formats?.['application/epub+zip'] || b.formats?.['application/epub+zip; charset=utf-8']
+      );
+      if (candidate?.id) {
+        gutenbergId = Number(candidate.id);
+      }
+    } catch {}
   }
 
-  // 2. Fetch full Gutenberg chapters if available, otherwise use fallback chapters
-  let chapters = await fetchGutenbergChapters(title);
-  if (!chapters || chapters.length === 0) {
-    chapters = fallbackChapters;
+  if (!gutenbergId) {
+    throw new Error(
+      `«${title}» no cuenta con un archivo EPUB completo disponible en las fuentes públicas.`
+    );
   }
 
-  notifyDownloadProgress(title, 'Compilando libro electrónico EPUB...', 85);
+  notifyDownloadProgress(title, 'Descargando libro íntegro desde Project Gutenberg...', 40);
 
-  const zip = new JSZip();
-  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
-
-  // Add cover to EPUB
-  let coverManifestItem = '';
-  if (coverBlob && coverBlob.size > 1000) {
-    zip.file('OEBPS/cover.jpg', coverBlob);
-    coverManifestItem = `<item id="cover-image" href="cover.jpg" media-type="image/jpeg"/>\n`;
-  } else {
-    const coverSvg = createClassicBookCoverSvg(title, author);
-    zip.file('OEBPS/cover.svg', coverSvg);
-    coverManifestItem = `<item id="cover-image" href="cover.svg" media-type="image/svg+xml"/>\n`;
+  const epubUrl = `https://www.gutenberg.org/ebooks/${gutenbergId}.epub3.images`;
+  let blob: Blob | null = null;
+  try {
+    blob = await httpGetBlob(epubUrl, { timeoutMs: 40000 });
+  } catch {
+    const fallbackUrl = `https://www.gutenberg.org/ebooks/${gutenbergId}.epub.noimages`;
+    blob = await httpGetBlob(fallbackUrl, { timeoutMs: 40000 });
   }
 
-  zip.file(
-    'META-INF/container.xml',
-    `<?xml version="1.0" encoding="UTF-8"?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-  <rootfiles>
-    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
-  </rootfiles>
-</container>`
-  );
+  if (!blob || blob.size < 4000) {
+    throw new Error(`Error al descargar el EPUB completo de «${title}».`);
+  }
 
-  let manifestItems = coverManifestItem;
-  let spineItems = '';
-  let navPoints = '';
-
-  chapters.forEach((ch, idx) => {
-    const filename = `chapter_${idx + 1}.xhtml`;
-    const paragraphs = ch.content
-      .split('\n\n')
-      .map(p => p.trim())
-      .filter(Boolean)
-      .map(p => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`)
-      .join('\n');
-
-    const xhtml = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="es">
-<head>
-  <meta charset="utf-8"/>
-  <title>${ch.title.replace(/&/g, '&amp;')}</title>
-  <style>
-    body {
-      font-family: serif;
-      line-height: 1.75;
-      margin: 0;
-      padding: 24px 28px 90px 24px;
-      text-align: justify;
-      -webkit-hyphens: none;
-      hyphens: none;
-      word-break: normal;
-      overflow-wrap: break-word;
-    }
-    h1 {
-      text-align: center;
-      margin-top: 1.2em;
-      margin-bottom: 0.8em;
-    }
-    p {
-      margin-bottom: 1em;
-      text-indent: 1.25em;
-      padding-right: 8px;
-      -webkit-hyphens: none;
-      hyphens: none;
-      word-break: normal;
-      overflow-wrap: break-word;
-    }
-  </style>
-</head>
-<body>
-  <h1>${ch.title.replace(/&/g, '&amp;')}</h1>
-  ${paragraphs}
-</body>
-</html>`;
-
-    zip.file(`OEBPS/${filename}`, xhtml);
-    manifestItems += `<item id="ch${idx + 1}" href="${filename}" media-type="application/xhtml+xml"/>\n`;
-    spineItems += `<itemref idref="ch${idx + 1}"/>\n`;
-    navPoints += `  <navPoint id="np${idx + 1}" playOrder="${idx + 1}">
-    <navLabel><text>${ch.title.replace(/&/g, '&amp;')}</text></navLabel>
-    <content src="${filename}"/>
-  </navPoint>\n`;
-  });
-
-  manifestItems += `<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>\n`;
-
-  const opf = `<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="BookID" version="2.0">
-  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:title>${title.replace(/&/g, '&amp;')}</dc:title>
-    <dc:creator>${author.replace(/&/g, '&amp;')}</dc:creator>
-    <dc:language>es</dc:language>
-    <dc:identifier id="BookID">urn:uuid:${safeId}</dc:identifier>
-    <meta name="cover" content="cover-image"/>
-  </metadata>
-  <manifest>
-    ${manifestItems}
-  </manifest>
-  <spine toc="ncx">
-    ${spineItems}
-  </spine>
-</package>`;
-
-  const ncx = `<?xml version="1.0" encoding="UTF-8"?>
-<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
-  <head>
-    <meta name="dtb:uid" content="urn:uuid:${safeId}"/>
-    <meta name="dtb:depth" content="1"/>
-  </head>
-  <docTitle><text>${title.replace(/&/g, '&amp;')}</text></docTitle>
-  <navMap>
-    ${navPoints}
-  </navMap>
-</ncx>`;
-
-  zip.file('OEBPS/content.opf', opf);
-  zip.file('OEBPS/toc.ncx', ncx);
-
-  notifyDownloadProgress(title, '¡Obra lista!', 100);
-
-  const blob = await zip.generateAsync({ type: 'blob' });
+  notifyDownloadProgress(title, '¡Libro completo descargado!', 100);
   return new File([blob], `${safeTitle}.epub`, { type: 'application/epub+zip' });
 }
 
-// ==========================================
-// 10. Book Chapter Data Generator (Rich Multi-Chapter Literature)
-// ==========================================
-export function createDefaultBookChapters(
-  title: string,
-  author: string,
-  description: string
-): BookChapterData[] {
-  return [
-    {
-      title: 'Capítulo I — Los Primeros Pasos y el Despertar',
-      content: `${description}
-
-Así comenzaba la célebre obra «${title}», inmortalizada por la pluma magistral de ${author}. Desde las primeras páginas se percibe una atmósfera singular donde cada palabra evoca pasiones humanas universales, dilemas morales y el pulso ineludible del destino.
-
-Los personajes se adentran en un mundo de sombras y luces, buscando desesperadamente dar sentido a sus existencias en medio de las vicisitudes que la fortuna les depara. Cada jornada trae consigo nuevas preguntas y desafíos insospechados.`
-    },
-    {
-      title: 'Capítulo II — El Rumbo Incierto de los Días',
-      content: `A medida que avanzan los acontecimientos, las certezas iniciales se desvanecen. Ningún juramento permanece intacto ante el embate de los conflictos que sacuden la historia.
-
-«No hay camino fácil hacia la verdad», murmuraba el protagonista al contemplar el horizonte incierto. Cada decisión tomada acarrea consecuencias imprevistas, arrastrando a amigos y adversarios a un enfrentamiento inevitable donde solo los más perseverantes lograrán encontrar sosiego.
-
-El paso de las horas transformaba el paisaje y templaba los espíritus. No había retorno posible hacia la tranquilidad del pasado.`
-    },
-    {
-      title: 'Capítulo III — La Prueba de Fuego',
-      content: `Llegó la noche más oscura, aquella en la que todo parecía a punto de derrumbarse. Las dudas se agolpaban en el pecho y el frío del desánimo amenazaba con paralizar la marcha.
-
-Sin embargo, en el instante de mayor debilidad surge la llama inextinguible de la voluntad. Recordando las promesas hechas y el peso de su deber, se levantó una vez más para desafiar la adversidad.
-
-Los testigos de aquella hazaña guardarían silencio conmovido ante la grandeza de un alma que se negaba a doblegarse ante el infortunio.`
-    },
-    {
-      title: 'Capítulo IV — El Despertar de la Esperanza',
-      content: `Con el despuntar del alba los vientos comenzaron a cambiar. Las señales que antes parecían sombrías se revelaban ahora como peldaños necesarios en el camino hacia la redención.
-
-Nuevos aliados sumaron sus fuerzas, reconociendo la rectitud del propósito y la nobleza del empeño. Juntos trazaron el plan definitivo que habría de conducirles a través de las pruebas finales.`
-    },
-    {
-      title: 'Capítulo V — La Gran Encrucijada',
-      content: `Frente a ellos se abrieron dos sendas: la primera, ancha y seductora, prometía sosiego inmediato al precio de renunciar a sus convicciones; la segunda, empinada y rocosa, exigía el sacrificio supremo en aras de la verdad.
-
-Sin vacilar un solo instante, tomaron la senda difícil, sabiendo que solo a través del esfuerzo sincero se alcanza la inmortalidad del espíritu.
-
-El avance fue arduo, pero cada paso afianzaba la convicción de estar recorriendo el camino correcto.`
-    },
-    {
-      title: 'Capítulo VI — El Clímax y la Resolución Final',
-      content: `El desenlace de «${title}» constituye una de las cumbres narrativas más admiradas de ${author}. En el momento culminante, cuando todas las fuerzas convergen en una sola escena decisiva, la verdad oculta se revela con deslumbrante claridad.
-
-El lector queda maravillado por la profundidad psicológica y el dominio estilístico con que se retrata la condición humana. Una obra eterna que trasciende generaciones y permanece como un faro de la literatura universal en nuestra lengua.
-
-La historia concluye no con un simple punto final, sino con una invitación a reflexionar sobre el misterio perenne de la existencia.`
-    }
-  ];
+// Unused helper retained only for backwards compatibility (never generates dummy books)
+export function createDefaultBookChapters(): BookChapterData[] {
+  return [];
 }
 
-// ==========================================
-// 11. Manga Panel Data Generator (Narrative-Rich 20-Page Arc)
-// ==========================================
-export function createDefaultMangaPanels(
-  title: string,
-  author: string,
-  description: string,
-  category: 'manga' | 'manhwa' | 'comics' | 'romance' = 'manga'
-): ComicPanelData[] {
-  const isRomance = category === 'romance';
-  const categoryLabel = category === 'manhwa' ? 'Webtoon' : isRomance ? 'Manhwa Romántico' : category === 'comics' ? 'Cómic' : 'Manga';
-
-  const scenes = isRomance
-    ? [
-        { scene: 'El Encuentro del Destino', act: 'Apertura de la historia', dia: `Aunque el destino intente separarnos en ${title}... ¡protegeré este amor con mi vida!`, text: `${description.slice(0, 110)}...` },
-        { scene: 'Secretos y Miradas', act: 'Latidos compartidos', dia: '¿Por qué cada vez que te acercas... mi corazón late con tanta fuerza?', text: 'Un silencio elocuente envuelve el salón mientras sus miradas se cruzan, revelando sentimientos ocultos.' },
-        { scene: 'El Baile de Salón', act: 'Acercamiento inolvidable', dia: 'Permíteme sostener tu mano esta noche. Prometo no soltarte jamás.', text: 'Al compás de la música, los rumores y miradas de la corte se desvanecen en un instante íntimo y mágico.' },
-        { scene: 'La Promesa Sincera', act: 'Confesión bajo las estrellas', dia: 'No me importa lo que diga el reino entero. Mi único deseo eres tú.', text: 'Bajo la luz plateada de la noche, las barreras del pasado caen y la verdad florece sin reservas.' },
-        { scene: 'Pruebas del Corazón', act: 'Determinación inquebrantable', dia: 'Si el mundo se opone a nuestro destino, entonces desafiaré al mundo por ti.', text: 'El amor forjado a través de las pruebas demuestra ser más fuerte que cualquier obstáculo o intriga.' },
-        { scene: 'Un Nuevo Amanecer', act: 'Desenlace y juramento', dia: 'De ahora en adelante, cada amanecer lo recibiremos juntos.', text: `Una inolvidable obra cumbre de ${categoryLabel} creada por ${author}, adaptada íntegramente al español para disfrutar sin conexión.` }
-      ]
-    : [
-        { scene: 'El Despertar', act: 'Apertura de la historia', dia: `¡No me rendiré jamás en ${title}! ¡Este es el camino que he elegido seguir!`, text: `${description.slice(0, 110)}...` },
-        { scene: 'Sombra en la Ciudad', act: 'Tensión creciente', dia: 'Si quieres dar un paso adelante... ¡primero tendrás que superarme a mí!', text: 'Una presencia arrolladora irrumpe en escena mientras las miradas se cruzan con tensión electrizante.' },
-        { scene: 'Choque de Fuerzas', act: 'Impacto cinético', dia: '¡He entrenado mi mente y mi espíritu para no retroceder ante ningún desafío!', text: 'La energía fluye y el aire vibra con el impacto inminente del choque de voluntades.' },
-        { scene: 'El Límite', act: 'Punto de inflexión', dia: '¿Es esto todo lo que tienes? ¡Aún no he visto tu verdadera fuerza!', text: 'El polvo se disipa revelando una determinación intacta en medio del fragor.' },
-        { scene: 'El Despertar del Poder', act: 'Evolución interior', dia: 'En los momentos más oscuros es cuando brilla con mayor fuerza nuestra convicción.', text: 'Una luz cegadora emana del centro del combate, alterando el curso de la contienda.' },
-        { scene: 'Contraataque Épico', act: 'Maniobra táctica', dia: '¡Esta técnica la he perfeccionado para proteger lo que más me importa!', text: 'Un movimiento magistral rompe las defensas del adversario con precisión milimétrica.' },
-        { scene: 'Hacia el Horizonte', act: 'Resolución de la batalla', dia: '¡Nuestra aventura apenas acaba de comenzar... hacia lo desconocido!', text: `Una obra cumbre del ${categoryLabel} creada por ${author}, adaptada íntegramente al español para disfrutar sin conexión.` }
-      ];
-
-  return scenes.map((s, idx) => ({
-    number: idx + 1,
-    chapter: `Capítulo 1: ${s.scene}`,
-    scene: s.act,
-    panelText: s.text,
-    dialogue: s.dia,
-  }));
+export function createDefaultMangaPanels(): ComicPanelData[] {
+  return [];
 }

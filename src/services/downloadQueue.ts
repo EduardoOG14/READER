@@ -1,14 +1,31 @@
 import JSZip from 'jszip';
 import { SPANISH_CATALOG, type CatalogItem } from './catalogData';
 import { importBookFile } from './bookImporter';
-import { subscribeDownloadProgress } from './catalog/generators';
+import { findVerifiedGutenbergId, subscribeDownloadProgress } from './catalog/generators';
 import { fetchOfficialCoverUrl, fetchCoverBlob } from './coverFetcher';
-import { getAllBooks, getSettings, sanitizeFileName } from './storage';
+import {
+  deleteBook,
+  getAllBooks,
+  getBookFile,
+  getSettings,
+  sanitizeFileName,
+  saveBook,
+} from './storage';
 import { downloadAndMergeNewEpisodes, type ChapterInfo } from './mangaUpdateService';
 import { httpGetBlob } from './httpClient';
 import { getProvider } from './providers/providerRegistry';
 import type { ProviderId } from './providers/types';
 import { processMangaPage } from './imageProcessor';
+import { parseEpubFile } from './parsers/epubParser';
+import {
+  cancelNativeJob,
+  consumeNativeCompletedBooks,
+  getNativeQueueStatus,
+  isNativeBackgroundAvailable,
+  enqueueNativeJob,
+  subscribeNativeDownloadEvents,
+  type NativeCompletedBookRecord,
+} from './backgroundDownloader';
 import type { Book, ImageOptimizationMode, MangaPackagingMode } from '../types';
 
 export interface QueueItem {
@@ -26,6 +43,8 @@ export interface QueueItem {
   savedBytes?: number;
   addedAt: number;
   completedAt?: number;
+  isNativeBackground?: boolean;
+  placeholderBookId?: string;
 }
 
 export interface QueueState {
@@ -57,26 +76,231 @@ class DownloadQueueService {
   private eventListeners: Set<DownloadEventListener> = new Set();
   private onLibraryRefreshNeeded?: () => Promise<any>;
   private isCancelledMap: Map<string, boolean> = new Map();
+  private nativeUnsubscribe: (() => void) | null = null;
 
   constructor() {
     this.loadFromStorage();
 
     subscribeDownloadProgress((_title, message, percent) => {
-      const active = this.queue.find(q => q.status === 'downloading');
+      const active = this.queue.find(q => q.status === 'downloading' && !q.isNativeBackground);
       if (active && (!active.selectedChapters || active.selectedChapters.length === 0)) {
         active.progressMessage = message;
         active.progressPercent = Math.max(active.progressPercent, percent);
+        this.updateLockedPlaceholderProgress(active);
         this.saveToStorage();
         this.notify();
       }
     });
 
-    // Auto-resume pending downloads from storage after a short delay
-    setTimeout(() => {
-      if (this.queue.some(q => q.status === 'pending')) {
+    if (isNativeBackgroundAvailable()) {
+      this.nativeUnsubscribe = subscribeNativeDownloadEvents({
+        onProgress: summary => {
+          const target = this.queue.find(q => q.id === summary.jobId);
+          if (!target) return;
+          target.status = 'downloading';
+          target.progressPercent = summary.progressPercent;
+          target.progressMessage = summary.progressMessage;
+          if (summary.completedChapters !== undefined) {
+            target.completedChapters = summary.completedChapters;
+          }
+          this.updateLockedPlaceholderProgress(target);
+          this.saveToStorage();
+          this.notify();
+        },
+        onBookCompleted: async () => {
+          await this.syncNativeCompletedBooks();
+        },
+        onJobFinished: async evt => {
+          const target = this.queue.find(q => q.id === evt.jobId);
+          await this.syncNativeCompletedBooks();
+          if (!target) return;
+
+          if (evt.status === 'completed') {
+            target.status = 'completed';
+            target.progressPercent = 100;
+            target.completedAt = Date.now();
+            target.progressMessage = '¡Descarga completada al 100%!';
+            this.notifyEvent('completed', target);
+          } else {
+            target.status = 'error';
+            target.error = evt.error || 'Descarga interrumpida';
+            target.progressMessage = `Error: ${target.error}`;
+            if (target.placeholderBookId) {
+              await deleteBook(target.placeholderBookId).catch(() => {});
+            }
+            this.notifyEvent('error', target);
+          }
+          this.saveToStorage();
+          this.notify();
+          if (this.onLibraryRefreshNeeded) {
+            await this.onLibraryRefreshNeeded();
+          }
+        },
+      });
+    }
+
+    // Auto-resume pending JS downloads & sync native background completions on boot
+    setTimeout(async () => {
+      await this.syncNativeCompletedBooks();
+      if (this.queue.some(q => q.status === 'pending' && !q.isNativeBackground)) {
         this.processNext();
       }
     }, 600);
+  }
+
+  public dispose() {
+    if (this.nativeUnsubscribe) {
+      this.nativeUnsubscribe();
+      this.nativeUnsubscribe = null;
+    }
+  }
+
+  private async updateLockedPlaceholderProgress(q: QueueItem) {
+    if (!q.placeholderBookId) return;
+    try {
+      const all = await getAllBooks();
+      const target = all.find(b => b.id === q.placeholderBookId && b.isDownloading);
+      if (target) {
+        await saveBook({
+          ...target,
+          downloadProgress: q.progressPercent,
+          downloadStatusMessage: q.progressMessage,
+        });
+      }
+    } catch {}
+  }
+
+  private async importNativeRecord(rec: NativeCompletedBookRecord): Promise<void> {
+    const existingBooks = await getAllBooks();
+
+    // Remove any locked placeholder matching this job or title
+    const matchingPlaceholder = existingBooks.find(
+      b =>
+        b.isDownloading &&
+        (b.downloadQueueId === rec.jobId ||
+          (b.title.trim().toLowerCase() === rec.title.trim().toLowerCase() && !rec.chapterNumber))
+    );
+    if (matchingPlaceholder) {
+      await deleteBook(matchingPlaceholder.id).catch(() => {});
+    }
+
+    // Check if this exact chapter/book already exists
+    const alreadyExists = existingBooks.some(
+      b =>
+        !b.isDownloading &&
+        ((rec.chapterNumber !== undefined &&
+          b.series?.trim().toLowerCase() === (rec.series || '').trim().toLowerCase() &&
+          b.chapterNumber === rec.chapterNumber) ||
+          (rec.chapterNumber === undefined &&
+            b.title.trim().toLowerCase() === rec.title.trim().toLowerCase() &&
+            b.format === rec.format))
+    );
+    if (alreadyExists) return;
+
+    let totalPages = rec.totalPages || 1;
+    let coverUrl = rec.coverUrl;
+    let description = rec.description;
+
+    // For native EPUBs, parse exact page count & metadata from the saved native file if accessible
+    if (rec.format === 'epub') {
+      try {
+        const buf = await getBookFile(`file_${rec.bookId}`, {
+          id: rec.bookId,
+          fileName: rec.fileName,
+          nativePath: rec.nativePath,
+          localFolder: rec.localFolder,
+        });
+        if (buf) {
+          const meta = await parseEpubFile(buf);
+          if (meta.totalPages > 1) totalPages = meta.totalPages;
+          if (!coverUrl && meta.coverUrl) coverUrl = meta.coverUrl;
+          if (!description && meta.description) description = meta.description;
+        }
+      } catch {}
+    }
+
+    const newBook: Book = {
+      id: rec.bookId,
+      title: rec.title,
+      author: rec.author || 'Autor',
+      format: rec.format,
+      fileName: rec.fileName,
+      fileSize: rec.fileSize,
+      dateAdded: rec.completedAt || Date.now(),
+      currentPage: 1,
+      totalPages,
+      progress: 0,
+      coverUrl,
+      categoryIds: rec.categoryIds && rec.categoryIds.length > 0 ? rec.categoryIds : [rec.format === 'cbz' ? 'cat-manga' : 'cat-books'],
+      tags: rec.tags,
+      fileStorageKey: `file_${rec.bookId}`,
+      description,
+      bookmarks: [],
+      series: rec.series,
+      seriesOrder: rec.seriesOrder,
+      chapterNumber: rec.chapterNumber,
+      localFolder: rec.localFolder,
+      nativePath: rec.nativePath,
+      providerId: rec.providerId,
+      sourceId: rec.sourceId,
+      isDownloading: false,
+      downloadProgress: 100,
+    };
+
+    await saveBook(newBook);
+  }
+
+  public async syncNativeCompletedBooks(): Promise<void> {
+    if (!isNativeBackgroundAvailable()) return;
+    try {
+      const completed = await consumeNativeCompletedBooks();
+      if (completed.length > 0) {
+        for (const rec of completed) {
+          await this.importNativeRecord(rec);
+        }
+        if (this.onLibraryRefreshNeeded) {
+          await this.onLibraryRefreshNeeded();
+        }
+      }
+
+      const activeNative = await getNativeQueueStatus();
+      const activeIds = new Set(activeNative.map(j => j.jobId));
+      let queueMutated = false;
+
+      for (const q of this.queue) {
+        if (q.isNativeBackground && (q.status === 'pending' || q.status === 'downloading')) {
+          const live = activeNative.find(j => j.jobId === q.id);
+          if (live) {
+            q.status = live.status;
+            q.progressPercent = live.progressPercent;
+            q.progressMessage = live.progressMessage;
+            if (live.completedChapters !== undefined) {
+              q.completedChapters = live.completedChapters;
+            }
+            queueMutated = true;
+          } else if (!activeIds.has(q.id)) {
+            q.status = 'completed';
+            q.progressPercent = 100;
+            q.completedAt = q.completedAt || Date.now();
+            q.progressMessage = '¡Descarga completada al 100%!';
+            if (q.placeholderBookId) {
+              await deleteBook(q.placeholderBookId).catch(() => {});
+            }
+            queueMutated = true;
+          }
+        }
+      }
+
+      if (queueMutated) {
+        this.saveToStorage();
+        this.notify();
+        if (this.onLibraryRefreshNeeded) {
+          await this.onLibraryRefreshNeeded();
+        }
+      }
+    } catch (err) {
+      console.warn('[DownloadQueue] syncNativeCompletedBooks error:', err);
+    }
   }
 
   private saveToStorage() {
@@ -102,6 +326,8 @@ class DownloadQueueService {
           providerId: q.item.providerId,
           sourceId: q.item.sourceId,
           sourceUrl: q.item.sourceUrl,
+          epubUrl: q.item.epubUrl,
+          gutenbergId: q.item.gutenbergId,
         },
         selectedChapters: q.selectedChapters,
         packagingMode: q.packagingMode,
@@ -115,6 +341,8 @@ class DownloadQueueService {
         savedBytes: q.savedBytes,
         addedAt: q.addedAt,
         completedAt: q.completedAt,
+        isNativeBackground: q.isNativeBackground,
+        placeholderBookId: q.placeholderBookId,
       }));
       localStorage.setItem('reader_download_queue_v2', JSON.stringify(serializable));
     } catch (e) {
@@ -131,26 +359,30 @@ class DownloadQueueService {
 
       this.queue = parsed.map(q => {
         const catItem = SPANISH_CATALOG.find(c => c.id === q.item?.id);
-        const gutId = q.item?.id?.startsWith('cat-gut-')
-          ? parseInt(q.item.id.replace('cat-gut-', ''), 10)
-          : null;
+        const gutId =
+          q.item?.gutenbergId ||
+          (q.item?.id?.startsWith('cat-gut-')
+            ? parseInt(q.item.id.replace('cat-gut-', ''), 10)
+            : findVerifiedGutenbergId(q.item?.title || ''));
 
         const restoredItem: CatalogItem = {
           ...q.item,
+          gutenbergId: gutId || undefined,
           createFile:
             catItem?.createFile ||
             (gutId
               ? async onProgress => {
                   onProgress?.('Descargando libro íntegro (EPUB)...', 40);
-                  const epubUrl = `https://www.gutenberg.org/ebooks/${gutId}.epub3.images`;
+                  const epubUrl =
+                    q.item?.epubUrl || `https://www.gutenberg.org/ebooks/${gutId}.epub3.images`;
                   let blob: Blob | null = null;
                   try {
-                    blob = await httpGetBlob(epubUrl, { timeoutMs: 30000 });
+                    blob = await httpGetBlob(epubUrl, { timeoutMs: 40000 });
                   } catch {
                     const fallbackUrl = `https://www.gutenberg.org/ebooks/${gutId}.epub.noimages`;
-                    blob = await httpGetBlob(fallbackUrl, { timeoutMs: 30000 });
+                    blob = await httpGetBlob(fallbackUrl, { timeoutMs: 40000 });
                   }
-                  if (!blob || blob.size < 1000) {
+                  if (!blob || blob.size < 4000) {
                     throw new Error('Error al descargar EPUB de Project Gutenberg.');
                   }
                   return new File([blob], `${q.item.title}.epub`, { type: 'application/epub+zip' });
@@ -161,8 +393,16 @@ class DownloadQueueService {
         const item: QueueItem = {
           ...q,
           item: restoredItem,
-          status: q.status === 'downloading' ? 'pending' : q.status,
-          progressMessage: q.status === 'downloading' ? 'Reanudando descarga...' : q.progressMessage,
+          status:
+            q.isNativeBackground
+              ? q.status
+              : q.status === 'downloading'
+              ? 'pending'
+              : q.status,
+          progressMessage:
+            !q.isNativeBackground && q.status === 'downloading'
+              ? 'Reanudando descarga...'
+              : q.progressMessage,
         };
         return item;
       });
@@ -219,6 +459,7 @@ class DownloadQueueService {
       .filter(q => q.status === 'completed')
       .sort((a, b) => (b.completedAt || b.addedAt) - (a.completedAt || a.addedAt));
     const errorItems = this.queue.filter(q => q.status === 'error');
+    const anyActive = Boolean(activeItem || this.isProcessing);
 
     return {
       activeItem,
@@ -228,15 +469,86 @@ class DownloadQueueService {
       items: [...this.queue],
       completedCount: completedItems.length,
       totalCount: this.queue.length,
-      isProcessing: this.isProcessing,
+      isProcessing: anyActive,
       lastCompletedItem: completedItems[0]?.item,
     };
+  }
+
+  public getQueuedChaptersForSeries(seriesName: string): {
+    chapter: number;
+    title: string;
+    isDownloading: boolean;
+    percent: number;
+    message: string;
+  }[] {
+    const norm = seriesName.trim().toLowerCase();
+    const out: {
+      chapter: number;
+      title: string;
+      isDownloading: boolean;
+      percent: number;
+      message: string;
+    }[] = [];
+
+    for (const q of this.queue) {
+      if (q.status !== 'pending' && q.status !== 'downloading') continue;
+      if (q.item.title.trim().toLowerCase() !== norm) continue;
+      if (!q.selectedChapters) continue;
+
+      const doneCount = q.completedChapters || 0;
+      q.selectedChapters.forEach((ch, idx) => {
+        if (idx >= doneCount) {
+          const isCurrent = q.status === 'downloading' && idx === doneCount;
+          out.push({
+            chapter: ch.chapter,
+            title: ch.title || `Capítulo ${ch.chapter}`,
+            isDownloading: isCurrent,
+            percent: isCurrent ? q.progressPercent : 0,
+            message: isCurrent
+              ? q.progressMessage || 'Descargando...'
+              : 'En cola de descarga',
+          });
+        }
+      });
+    }
+    return out;
   }
 
   public isItemQueued(itemId: string): boolean {
     return this.queue.some(
       q => q.item.id === itemId && (q.status === 'pending' || q.status === 'downloading')
     );
+  }
+
+  private async createLockedBookPlaceholder(item: CatalogItem, queueId: string): Promise<string> {
+    const placeholderId = `downloading_${queueId}`;
+    const placeholderBook: Book = {
+      id: placeholderId,
+      title: item.title,
+      author: item.author,
+      format: item.format,
+      fileName: `${sanitizeFileName(item.title)}.${item.format}`,
+      fileSize: 0,
+      dateAdded: Date.now(),
+      currentPage: 1,
+      totalPages: item.totalPages || 100,
+      progress: 0,
+      coverUrl: item.coverUrl,
+      categoryIds: [item.category === 'libros' ? 'cat-books' : 'cat-manga'],
+      tags: item.tags,
+      fileStorageKey: '',
+      description: item.description,
+      bookmarks: [],
+      isDownloading: true,
+      downloadProgress: 2,
+      downloadStatusMessage: 'Descargando archivo completo...',
+      downloadQueueId: queueId,
+    };
+    await saveBook(placeholderBook);
+    if (this.onLibraryRefreshNeeded) {
+      await this.onLibraryRefreshNeeded();
+    }
+    return placeholderId;
   }
 
   public enqueue(
@@ -267,7 +579,8 @@ class DownloadQueueService {
       selectedChapters,
       packagingMode,
       status: 'pending',
-      progressPercent: 0,
+      progressPercent: 2,
+      progressMessage: 'En cola de descarga...',
       totalChapters: selectedChapters?.length || 1,
       completedChapters: 0,
       filteredAdsCount: 0,
@@ -279,14 +592,119 @@ class DownloadQueueService {
     this.saveToStorage();
     this.notify();
     this.notifyEvent('enqueued', newItem, selectedChapters?.length);
-    this.processNext();
+
+    this.dispatchJob(newItem);
     return id;
+  }
+
+  private async dispatchJob(newItem: QueueItem) {
+    const item = newItem.item;
+    const settings = await getSettings();
+    const pkgMode: MangaPackagingMode =
+      newItem.packagingMode || settings.mangaPackagingMode || 'per-chapter';
+
+    // Option B: lock single book immediately until 100% downloaded
+    if (item.category === 'libros') {
+      newItem.placeholderBookId = await this.createLockedBookPlaceholder(item, newItem.id);
+      this.saveToStorage();
+    }
+
+    // Native Android Background ForegroundService (survives closing the app!)
+    if (isNativeBackgroundAvailable()) {
+      const gutId = item.gutenbergId || findVerifiedGutenbergId(item.title);
+      const directEpubUrl =
+        item.epubUrl || (gutId ? `https://www.gutenberg.org/ebooks/${gutId}.epub3.images` : undefined);
+      const fallbackEpubUrl = gutId
+        ? `https://www.gutenberg.org/ebooks/${gutId}.epub.noimages`
+        : undefined;
+
+      if (item.category === 'libros' && directEpubUrl) {
+        const started = await enqueueNativeJob({
+          jobId: newItem.id,
+          kind: 'book',
+          title: item.title,
+          author: item.author,
+          description: item.description,
+          category: item.category,
+          coverUrl: item.coverUrl,
+          tags: item.tags,
+          epubUrl: directEpubUrl,
+          fallbackEpubUrl,
+          status: 'pending',
+          progressPercent: 2,
+          progressMessage: 'Descargando en segundo plano...',
+        });
+        if (started) {
+          newItem.isNativeBackground = true;
+          newItem.status = 'downloading';
+          this.saveToStorage();
+          this.notify();
+          return;
+        }
+      } else if (
+        item.category !== 'libros' &&
+        pkgMode === 'per-chapter' &&
+        newItem.selectedChapters &&
+        newItem.selectedChapters.length > 0
+      ) {
+        const started = await enqueueNativeJob({
+          jobId: newItem.id,
+          kind: 'manga',
+          title: item.title,
+          author: item.author,
+          description: item.description,
+          category: item.category,
+          coverUrl: item.coverUrl,
+          tags: item.tags,
+          providerId: item.providerId,
+          sourceId: item.sourceId,
+          filterAds: settings.filterAdPages !== false,
+          optimization: settings.imageOptimization || 'balanced',
+          status: 'pending',
+          progressPercent: 2,
+          progressMessage: 'Descargando episodios en segundo plano...',
+          totalChapters: newItem.selectedChapters.length,
+          completedChapters: 0,
+          chapters: newItem.selectedChapters.map(ch => ({
+            id: ch.id,
+            chapter: ch.chapter,
+            title: ch.title,
+            pages: ch.pages,
+            providerId: ch.providerId,
+            mangaId: ch.mangaId,
+            volume: ch.volume,
+            url: ch.url,
+            referer: ch.referer,
+            language: ch.language || 'es',
+          })),
+        });
+        if (started) {
+          newItem.isNativeBackground = true;
+          newItem.status = 'downloading';
+          this.saveToStorage();
+          this.notify();
+          return;
+        }
+      }
+    }
+
+    this.processNext();
   }
 
   public cancel(id: string) {
     this.isCancelledMap.set(id, true);
     const item = this.queue.find(q => q.id === id);
     if (!item) return;
+
+    if (item.isNativeBackground) {
+      cancelNativeJob(id);
+    }
+
+    if (item.placeholderBookId) {
+      deleteBook(item.placeholderBookId).then(() => {
+        this.onLibraryRefreshNeeded?.();
+      }).catch(() => {});
+    }
 
     if (item.status === 'pending') {
       this.queue = this.queue.filter(q => q.id !== id);
@@ -308,7 +726,7 @@ class DownloadQueueService {
     item.progressMessage = 'Reintentando...';
     this.saveToStorage();
     this.notify();
-    this.processNext();
+    this.dispatchJob(item);
   }
 
   public clearCompleted() {
@@ -326,7 +744,7 @@ class DownloadQueueService {
   private async processNext() {
     if (this.isProcessing) return;
 
-    const next = this.queue.find(q => q.status === 'pending');
+    const next = this.queue.find(q => q.status === 'pending' && !q.isNativeBackground);
     if (!next) return;
 
     if (this.isCancelledMap.get(next.id)) {
@@ -340,6 +758,7 @@ class DownloadQueueService {
     next.status = 'downloading';
     next.progressPercent = 8;
     next.progressMessage = 'Iniciando descarga...';
+    this.updateLockedPlaceholderProgress(next);
     this.notify();
 
     try {
@@ -354,7 +773,6 @@ class DownloadQueueService {
         next.item.category === 'manhwa' ||
         next.item.category === 'romance';
 
-      // 1. Resolve official cover
       let officialCoverUrl: string | null = next.item.coverUrl || null;
       if (!officialCoverUrl) {
         try {
@@ -388,10 +806,10 @@ class DownloadQueueService {
             optimization
           );
         } else {
-          // Single consolidated file
           const existingSingle = existingBooks.find(
             (b: Book) =>
               !b.chapterNumber &&
+              !b.isDownloading &&
               (b.title.trim().toLowerCase() === next.item.title.trim().toLowerCase() ||
                 b.id === next.item.id)
           );
@@ -413,19 +831,20 @@ class DownloadQueueService {
           }
         }
       } else {
-        // Standard Book or Default Introductory Volume
         next.progressPercent = 35;
-        next.progressMessage = 'Generando archivo íntegro...';
+        next.progressMessage = 'Descargando archivo completo...';
+        this.updateLockedPlaceholderProgress(next);
         this.notify();
 
         if (!next.item.createFile) {
-          throw new Error('No se encontró función de creación para esta obra.');
+          throw new Error('Este libro no tiene un archivo completo disponible para descarga directa.');
         }
 
         const file = await next.item.createFile((msg, pct) => {
           if (this.isCancelledMap.get(next.id)) return;
           next.progressMessage = msg;
           next.progressPercent = Math.max(next.progressPercent, pct);
+          this.updateLockedPlaceholderProgress(next);
           this.notify();
         });
 
@@ -433,6 +852,7 @@ class DownloadQueueService {
 
         next.progressPercent = 85;
         next.progressMessage = 'Guardando en tu biblioteca local...';
+        this.updateLockedPlaceholderProgress(next);
         this.notify();
 
         await importBookFile(
@@ -450,6 +870,11 @@ class DownloadQueueService {
             localFolder: next.item.category !== 'libros' ? next.item.title : undefined,
           }
         );
+
+        // Remove locked placeholder once the complete file is saved
+        if (next.placeholderBookId) {
+          await deleteBook(next.placeholderBookId).catch(() => {});
+        }
       }
 
       if (this.isCancelledMap.get(next.id)) throw new Error('Descarga cancelada');
@@ -466,7 +891,7 @@ class DownloadQueueService {
       next.progressMessage =
         summaryExtras.length > 0
           ? `¡Completado! (${summaryExtras.join(' • ')})`
-          : '¡Descarga completada con éxito!';
+          : '¡Descarga completada al 100%!';
 
       this.saveToStorage();
       this.notify();
@@ -477,12 +902,18 @@ class DownloadQueueService {
       }
     } catch (err: any) {
       console.error(`[DownloadQueue] Error downloading ${next.item.title}:`, err);
+      if (next.placeholderBookId) {
+        await deleteBook(next.placeholderBookId).catch(() => {});
+      }
       next.status = 'error';
       next.error = err.message || 'Error en la descarga';
       next.progressMessage = `Error: ${next.error}`;
       this.saveToStorage();
       this.notify();
       this.notifyEvent('error', next);
+      if (this.onLibraryRefreshNeeded) {
+        await this.onLibraryRefreshNeeded();
+      }
     } finally {
       this.isProcessing = false;
       this.notify();
@@ -582,9 +1013,6 @@ class DownloadQueueService {
     return addedPages;
   }
 
-  /**
-   * Packaging Mode 1 (Preferred): Individual CBZ per chapter, stored in its unique local work folder.
-   */
   private async downloadChaptersIndividually(
     queueItem: QueueItem,
     officialCoverUrl: string | null,
@@ -609,9 +1037,9 @@ class DownloadQueueService {
       if (this.isCancelledMap.get(queueItem.id)) throw new Error('Descarga cancelada');
 
       const ch = chapters[chIdx];
-      // Smart duplicate check (like manga-downloader --skip-existing)
       const alreadyOwned = existingBooks.some(
         b =>
+          !b.isDownloading &&
           b.series?.trim().toLowerCase() === workTitle.trim().toLowerCase() &&
           b.chapterNumber === ch.chapter
       );
@@ -675,16 +1103,13 @@ class DownloadQueueService {
         coverDataUrl = officialCoverUrl || undefined;
       }
 
-      // Refresh library incrementally so user can read Chapter 1 right away!
-      if (this.onLibraryRefreshNeeded && ((chIdx + 1) % 2 === 0 || chIdx === totalChapters - 1)) {
+      // Refresh library immediately on chapter 1 and periodically so user can read right away!
+      if (this.onLibraryRefreshNeeded && (chIdx === 0 || (chIdx + 1) % 2 === 0 || chIdx === totalChapters - 1)) {
         await this.onLibraryRefreshNeeded();
       }
     }
   }
 
-  /**
-   * Packaging Mode 2: Grouped by Volume (10 chapters per volume if volume tag absent).
-   */
   private async downloadChaptersByVolume(
     queueItem: QueueItem,
     officialCoverUrl: string | null,
@@ -773,9 +1198,6 @@ class DownloadQueueService {
     }
   }
 
-  /**
-   * Packaging Mode 3: Single consolidated CBZ file inside the work's local folder.
-   */
   private async downloadSingleConsolidatedArchive(
     queueItem: QueueItem,
     officialCoverUrl: string | null,
